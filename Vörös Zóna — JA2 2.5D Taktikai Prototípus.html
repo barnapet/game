@@ -1,0 +1,2912 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vörös Zóna — JA2 2.5D Taktikai Prototípus</title>
+  <style>
+    :root {
+      --bg: #0c1016;
+      --panel: #141a22;
+      --panel-2: #1c2430;
+      --border: #2c3542;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --green: #56d364;
+      --green-dim: rgba(86, 211, 100, 0.16);
+      --amber: #e3b341;
+      --amber-dim: rgba(227, 179, 65, 0.18);
+      --blue: #58a6ff;
+      --blue-dim: rgba(88, 166, 255, 0.18);
+      --red: #f85149;
+      --red-dim: rgba(248, 81, 73, 0.18);
+      --orange: #f0883e;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 12px;
+      overflow: hidden;
+    }
+
+    .app {
+      display: grid;
+      grid-template-rows: 46px 1fr 88px;
+      grid-template-columns: 1fr 385px;
+      grid-template-areas:
+        "topbar topbar"
+        "board side"
+        "squad side";
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* TOPBAR */
+    .topbar {
+      grid-area: topbar;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      gap: 8px;
+      z-index: 10;
+    }
+
+    .top-group { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+
+    .brand {
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      color: var(--amber);
+      font-size: 13px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      margin-right: 4px;
+    }
+
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .badge.player { color: #7ee787; border-color: rgba(86,211,100,0.45); background: var(--green-dim); }
+    .badge.enemy { color: #ffa198; border-color: rgba(248,81,73,0.45); background: var(--red-dim); }
+
+    button {
+      font-family: var(--sans);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s, transform 0.05s;
+      white-space: nowrap;
+    }
+    button:hover:not(:disabled) { background: #26303f; border-color: #536275; }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button:disabled { opacity: 0.36; cursor: not-allowed; }
+    button.active { background: var(--amber-dim); border-color: var(--amber); color: #ffd97d; }
+    button.active-blue { background: var(--blue-dim); border-color: var(--blue); color: #a5d6ff; }
+    button.active-green { background: var(--green-dim); border-color: var(--green); color: #7ee787; }
+    button.primary { background: #238636; border-color: #2ea043; color: #fff; padding: 5px 12px; }
+    button.primary:hover:not(:disabled) { background: #2ea043; }
+
+    /* BOARD */
+    .board-wrap {
+      grid-area: board;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: radial-gradient(circle at center, #131a23 0%, #080b10 100%);
+      overflow: hidden;
+      padding: 8px;
+    }
+
+    canvas#gameCanvas {
+      display: block;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 34px rgba(0,0,0,0.65);
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    .legend-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      background: rgba(20, 26, 34, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 10px;
+      max-width: 100%;
+    }
+    .leg-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    .swatch.low { background: #9b7e48; border: 1px solid #e3b341; }
+    .swatch.high { background: #485568; border: 1px solid #58a6ff; }
+    .swatch.sh-low { background: #e3b341; border-radius: 50%; }
+    .swatch.sh-high { background: #58a6ff; border-radius: 50%; }
+    .swatch.sup { background: #f0883e; border-radius: 50%; }
+
+    .cursor-tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: rgba(12, 16, 22, 0.96);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 5px;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.7);
+      z-index: 25;
+      display: none;
+    }
+
+    /* SQUAD BAR */
+    .squad-bar {
+      grid-area: squad;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      padding: 7px 10px;
+      overflow: hidden;
+    }
+
+    .unit-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 9px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 4px;
+      min-width: 0;
+      transition: border-color 0.12s, background 0.12s;
+    }
+    .unit-card:hover { border-color: #536275; }
+    .unit-card.selected {
+      border-color: var(--amber);
+      background: linear-gradient(180deg, rgba(227,179,65,0.14), rgba(28,36,48,1));
+      box-shadow: 0 0 0 1px rgba(227,179,65,0.3) inset;
+    }
+    .unit-card.dead { opacity: 0.38; filter: grayscale(0.9); }
+
+    .uc-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .uc-name { font-weight: 700; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .uc-weapon { font-size: 10px; color: var(--muted); font-family: var(--mono); white-space: nowrap; }
+    .uc-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .bar-wrap { display: flex; flex-direction: column; gap: 2px; }
+    .bar-label { font-family: var(--mono); font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; }
+    .bar { height: 6px; background: #0c1016; border-radius: 3px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 3px; transition: width 0.18s; }
+    .bar-hp { background: var(--green); }
+    .bar-hp.low { background: var(--red); }
+    .bar-ap { background: var(--amber); }
+
+    .uc-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      gap: 4px;
+    }
+    .pills { display: flex; gap: 3px; align-items: center; }
+    .pill {
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: #0c1016;
+      border: 1px solid var(--border);
+      font-size: 9.5px;
+    }
+    .pill.bleed { color: #ffa198; border-color: #8b2c2a; background: rgba(248,81,73,0.16); }
+    .pill.ow { color: #a5d6ff; border-color: #2b5f9e; background: rgba(88,166,255,0.16); }
+    .pill.sup { color: #ffb77c; border-color: #9e541c; background: rgba(240,136,62,0.18); }
+
+    /* SIDEBAR */
+    .sidebar {
+      grid-area: side;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      height: 100%;
+    }
+
+    .side-section {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .sec-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* 2.5D ANALYZER */
+    .analyzer-box {
+      background: #0c1016;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+    }
+
+    .an-hero {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 5px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 4px;
+    }
+    .an-eff { font-size: 21px; font-weight: 800; color: var(--amber); line-height: 1; }
+    .an-eff.high { color: var(--green); }
+    .an-eff.low { color: var(--orange); }
+    .an-eff.blocked { color: var(--red); font-size: 14px; }
+    .an-sub { font-size: 10px; color: #c9d1d9; text-align: right; line-height: 1.3; }
+    .an-sub b { color: var(--amber); }
+
+    .part-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      margin-bottom: 5px;
+    }
+    .part-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 3px 5px;
+      text-align: center;
+      cursor: pointer;
+      font-size: 10px;
+      transition: border-color 0.12s, background 0.12s;
+    }
+    .part-card:hover { border-color: #536275; }
+    .part-card.active { border-color: var(--amber); background: var(--amber-dim); color: #ffd97d; }
+    .part-card .pc-val { font-weight: 800; font-size: 11px; display: block; }
+
+    canvas#crossSectionCanvas {
+      width: 100%;
+      height: 82px;
+      display: block;
+      background: #090d12;
+      border: 1px solid #222a35;
+      border-radius: 5px;
+      margin-bottom: 5px;
+    }
+
+    .bd-list {
+      max-height: 92px;
+      overflow-y: auto;
+      font-size: 10px;
+      line-height: 1.35;
+    }
+    .bd-line { display: flex; justify-content: space-between; padding: 1px 0; color: #c9d1d9; }
+    .bd-line.pos span:last-child { color: #7ee787; }
+    .bd-line.neg span:last-child { color: #ffa198; }
+    .bd-line.cov span:last-child { color: #ffd97d; font-weight: 700; }
+    .bd-msg {
+      color: #ffa198;
+      background: rgba(248,81,73,0.14);
+      border: 1px solid rgba(248,81,73,0.35);
+      padding: 3px 6px;
+      border-radius: 4px;
+      margin-top: 3px;
+      font-size: 10px;
+    }
+
+    /* CONTROLS */
+    .ctrl-row { display: flex; gap: 4px; margin-bottom: 4px; }
+    .ctrl-row button { flex: 1; padding: 4px 4px; font-size: 10.5px; }
+    .ctrl-row:last-child { margin-bottom: 0; }
+    .ctrl-label {
+      font-size: 9.5px;
+      color: var(--muted);
+      margin: 3px 0 2px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* DEBUG */
+    .debug-grid { display: flex; gap: 5px; margin-bottom: 4px; }
+    .debug-grid input {
+      flex: 1;
+      min-width: 0;
+      background: #0c1016;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 3px 6px;
+    }
+    .selftest-badge {
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .selftest-badge.pass { background: var(--green-dim); color: #7ee787; border: 1px solid rgba(86,211,100,0.45); }
+    .selftest-badge.fail { background: var(--red-dim); color: #ffa198; border: 1px solid rgba(248,81,73,0.5); }
+    .selftest-details {
+      margin-top: 4px;
+      background: #0c1016;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 6px;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      line-height: 1.38;
+      max-height: 130px;
+      overflow-y: auto;
+      display: none;
+    }
+    .selftest-details.open { display: block; }
+    .st-pass { color: #7ee787; }
+    .st-fail { color: #ffa198; }
+
+    /* LOG */
+    .log-section {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding: 7px 10px;
+    }
+    .combat-log {
+      flex: 1;
+      overflow-y: auto;
+      background: #0c1016;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px;
+      font-family: var(--mono);
+      font-size: 9.8px;
+      line-height: 1.38;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .log-entry { padding: 2px 5px; border-radius: 4px; color: #c9d1d9; }
+    .log-entry.hit { color: #7ee787; background: rgba(86,211,100,0.1); }
+    .log-entry.cover { color: #a5d6ff; background: rgba(88,166,255,0.14); }
+    .log-entry.crit { color: #ffd97d; background: rgba(227,179,65,0.18); font-weight: 600; }
+    .log-entry.miss { color: #8b949e; }
+    .log-entry.enemy { color: #ffa198; background: rgba(248,81,73,0.11); }
+    .log-entry.interrupt { color: #79c0ff; background: rgba(88,166,255,0.18); }
+    .log-entry.sup { color: #ffb77c; background: rgba(240,136,62,0.14); }
+    .log-entry.sys { color: #e3b341; }
+
+    /* MODAL */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 12, 0.82);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--panel);
+      border: 1px solid var(--amber);
+      border-radius: 10px;
+      padding: 20px 24px;
+      width: 400px;
+      max-width: 92vw;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.75);
+      text-align: center;
+    }
+    .modal h2 { font-size: 20px; margin-bottom: 6px; }
+    .modal h2.win { color: var(--green); }
+    .modal h2.lose { color: var(--red); }
+    .modal-stats {
+      background: #0c1016;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      text-align: left;
+      margin: 12px 0 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .modal-actions { display: flex; gap: 8px; justify-content: center; }
+
+    @media (max-width: 1080px) {
+      .app { grid-template-columns: 1fr 330px; }
+      .hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- FELSŐ SÁV -->
+    <header class="topbar">
+      <div class="top-group">
+        <span class="brand">Vörös Zóna — JA2 2.5D</span>
+        <span class="badge" id="turnBadge">Kör: 1</span>
+        <span class="badge player" id="phaseBadge">A te köröd</span>
+      </div>
+      <div class="top-group hide-sm">
+        <button id="btnToggleLos">LOS Overlay</button>
+        <button id="btnToggleCover" class="active">Fedezék élek</button>
+        <button id="btnToggleFow">Fog of War: KI</button>
+        <button id="btnToggleFastAi">Gyors AI</button>
+        <button id="btnToggleSound" class="active-green">Hang: BE</button>
+      </div>
+      <div class="top-group">
+        <button id="btnNewBattle">Újraindítás</button>
+        <button id="btnEndTurn" class="primary">Kör vége (Space)</button>
+      </div>
+    </header>
+
+    <!-- KÖZÉPSŐ 16x16 JÁTÉKTÉR -->
+    <main class="board-wrap" id="boardWrap">
+      <canvas id="gameCanvas"></canvas>
+      <div class="legend-bar">
+        <span class="leg-item"><span class="swatch low"></span>Alacsony fedezék (h=1.0)</span>
+        <span class="leg-item"><span class="swatch high"></span>Magas fal (h=2.5)</span>
+        <span class="leg-item"><b>Á / G / F</b>: Áll / Guggol / Fekszik</span>
+        <span class="leg-item"><span class="swatch sh-low"></span>Részleges</span>
+        <span class="leg-item"><span class="swatch sh-high"></span>Teljes</span>
+        <span class="leg-item"><span class="swatch sup"></span>Elnyomva</span>
+      </div>
+      <div class="cursor-tooltip" id="cursorTooltip"></div>
+    </main>
+
+    <!-- ALSÓ CSAPAT SÁV -->
+    <footer class="squad-bar" id="squadBar"></footer>
+
+    <!-- JOBB OLDALI MŰSZERFAL -->
+    <aside class="sidebar">
+      <!-- 1. Célzási & 2.5D Magassági Elemző -->
+      <section class="side-section">
+        <div class="sec-title">
+          <span>2.5D Célzási Elemző (CTH × CTGT)</span>
+          <span id="anTargetName" style="color:#ffa198;font-family:var(--mono);">—</span>
+        </div>
+        <div class="analyzer-box">
+          <div class="an-hero">
+            <div class="an-eff" id="anEffPct">—</div>
+            <div class="an-sub" id="anSubText">Vidd az egeret egy ellenségre<br/>a 2.5D profilhoz</div>
+          </div>
+          <div class="part-cards">
+            <div class="part-card" id="pcHead" data-part="head">Fej (Q)<span class="pc-val" id="pcHeadVal">—</span></div>
+            <div class="part-card active" id="pcTorso" data-part="torso">Törzs (W)<span class="pc-val" id="pcTorsoVal">—</span></div>
+            <div class="part-card" id="pcLegs" data-part="legs">Láb (E)<span class="pc-val" id="pcLegsVal">—</span></div>
+          </div>
+          <canvas id="crossSectionCanvas" width="350" height="82"></canvas>
+          <div class="bd-list" id="anBreakdownList">
+            <div style="color:var(--muted);">A sárga blokkok (h=1.0) fölött állva/guggolva átlőhetsz, fekve viszont blokkolnak.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Egység akciók -->
+      <section class="side-section">
+        <div class="sec-title">
+          <span id="selUnitTitle">Egység akciók</span>
+          <span id="selUnitAp" style="font-family:var(--mono);color:var(--amber);">0/0 AP</span>
+        </div>
+
+        <div class="ctrl-label"><span>Testhelyzet (1 / 2 / 3 — 2 AP)</span><span id="stanceHint"></span></div>
+        <div class="ctrl-row">
+          <button id="btnStanceStand">Áll (1)</button>
+          <button id="btnStanceCrouch">Guggol (2)</button>
+          <button id="btnStanceProne">Fekszik (3)</button>
+        </div>
+
+        <div class="ctrl-label"><span>Extra célzás (+10%/AP, görgő / +,-)</span><span id="fireCostHint"></span></div>
+        <div class="ctrl-row">
+          <button id="btnAim0">+0</button>
+          <button id="btnAim1">+1</button>
+          <button id="btnAim2">+2</button>
+          <button id="btnAim3">+3</button>
+          <button id="btnAim4">+4</button>
+        </div>
+
+        <div class="ctrl-row" style="margin-top:5px;">
+          <button id="btnReload" title="4 AP">Újratölt (R)</button>
+          <button id="btnHeal" title="4 AP">Kötözés (H)</button>
+          <button id="btnOverwatch" title="4 AP">Őrszem (O)</button>
+        </div>
+      </section>
+
+      <!-- 3. Tesztelői / Debug -->
+      <section class="side-section">
+        <div class="sec-title">
+          <span>Tesztelői / Debug</span>
+          <div style="display:flex;gap:5px;align-items:center;">
+            <span id="selfTestBadge" class="selftest-badge pass" title="Kattints a 8 önteszt részleteiért">Önteszt: ...</span>
+            <button id="btnToggleDebug" style="padding:2px 6px;font-size:10px;">Elrejt</button>
+          </div>
+        </div>
+        <div id="debugBody">
+          <div class="debug-grid">
+            <input type="text" id="seedInput" value="JA2-1999" title="RNG Seed" />
+            <button id="btnApplySeed">Alkalmaz</button>
+          </div>
+          <div class="ctrl-row">
+            <button id="btnCheatHeal" class="active-blue" style="font-size:10px;">Cheat: Gyógyít &amp; Max AP</button>
+            <button id="btnSideLos" style="font-size:10px;">LOS Overlay</button>
+          </div>
+          <div class="selftest-details" id="selfTestDetails"></div>
+        </div>
+      </section>
+
+      <!-- 4. Harci napló -->
+      <section class="log-section">
+        <div class="sec-title">
+          <span>Harci napló</span>
+          <span id="rngCounter" style="font-family:var(--mono);color:var(--amber);">RNG #0</span>
+        </div>
+        <div class="combat-log" id="combatLog"></div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- GYŐZELEM / VERESÉG MODAL -->
+  <div class="modal-backdrop" id="endModal">
+    <div class="modal">
+      <h2 id="modalTitle">Győzelem!</h2>
+      <div id="modalSubtitle" style="color:var(--muted);font-size:12px;">Minden ellenséges egység semlegesítve.</div>
+      <div class="modal-stats" id="modalStats"></div>
+      <div class="modal-actions">
+        <button id="btnModalSameSeed">Ugyanezzel a seed-del</button>
+        <button id="btnModalNew" class="primary">Új csata</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+
+    /* =====================================================================
+       1. PRNG — Determinisztikus Mulberry32 (seed: JA2-1999)
+       ===================================================================== */
+    const PRNG = {
+      seedStr: "JA2-1999",
+      state: 0,
+      count: 0,
+
+      hashSeed(str) {
+        let h = 2166136261 >>> 0;
+        const s = String(str || "JA2-1999");
+        for (let i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+      },
+
+      init(seedStr) {
+        this.seedStr = String(seedStr || "JA2-1999").trim() || "JA2-1999";
+        this.state = this.hashSeed(this.seedStr);
+        this.count = 0;
+      },
+
+      next() {
+        this.count++;
+        let t = (this.state += 0x6d2b79f5);
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      },
+
+      // 0..99 dobás (JA2 stílus: hitBy = CTH - roll; >= 0 -> találat)
+      roll100() {
+        return { val: Math.floor(this.next() * 100), idx: this.count };
+      },
+
+      rangeInt(min, max) {
+        return min + Math.floor(this.next() * (max - min + 1));
+      }
+    };
+
+    /* =====================================================================
+       2. DATA — 16x16 pálya, 2.5D magasságok, fegyverek, egységek
+       ===================================================================== */
+    const DATA = {
+      GRID_SIZE: 16,
+      TILE: { OPEN: 0, LOW_COVER: 1, WALL: 2 },
+
+      TILES: {
+        0: { id: 0, name: "Nyílt terep", height: 0.0, walk: true },
+        1: { id: 1, name: "Alacsony fedezék (homokzsák)", height: 1.0, walk: false },
+        2: { id: 2, name: "Magas fal", height: 2.5, walk: false }
+      },
+
+      STANCES: {
+        stand:  { id: "stand",  name: "Állva",    short: "Á", apMove: 2, changeAp: 2, firingZ: 1.60, eyeZ: 1.68, headZ: 1.70, torsoZ: 1.18, legsZ: 0.50 },
+        crouch: { id: "crouch", name: "Guggolva", short: "G", apMove: 3, changeAp: 2, firingZ: 1.15, eyeZ: 1.20, headZ: 1.18, torsoZ: 0.78, legsZ: 0.35 },
+        prone:  { id: "prone",  name: "Fekve",    short: "F", apMove: 5, changeAp: 2, firingZ: 0.35, eyeZ: 0.40, headZ: 0.36, torsoZ: 0.28, legsZ: 0.20 }
+      },
+
+      BODY_PARTS: {
+        head:  { id: "head",  name: "Fej",   zKey: "headZ",  distPen: 3, dmgMult: 1.5, bleedChance: 0.55 },
+        torso: { id: "torso", name: "Törzs", zKey: "torsoZ", distPen: 0, dmgMult: 1.0, bleedChance: 0.30 },
+        legs:  { id: "legs",  name: "Láb",   zKey: "legsZ",  distPen: 1, dmgMult: 0.5, bleedChance: 0.45 }
+      },
+
+      WEAPONS: {
+        rifle:  { id: "rifle",  name: "Gépkarabély", short: "Karabély", dmg: 28, maxRange: 13, apFire: 5, magSize: 20, kind: "rifle" },
+        sniper: { id: "sniper", name: "Mesterlövész", short: "DMR",     dmg: 38, maxRange: 16, apFire: 7, magSize: 8,  kind: "sniper" },
+        smg:    { id: "smg",    name: "Géppisztoly", short: "SMG",      dmg: 22, maxRange: 9,  apFire: 4, magSize: 24, kind: "smg" },
+        pistol: { id: "pistol", name: "Pisztoly",    short: "Pisztoly", dmg: 18, maxRange: 8,  apFire: 4, magSize: 12, kind: "pistol" }
+      },
+
+      // Szimmetrikus, taktikai 16x16 aréna középső falakkal, fedezéksorokkal, flank-szárnyakkal
+      MAP: [
+        [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+        [0,0,0,0,0,2,2,0,0,2,2,0,0,0,0,0],
+        [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+        [0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0],
+        [0,0,2,0,0,0,0,0,0,0,0,0,0,2,0,0],
+        [0,0,2,0,0,1,0,0,0,0,1,0,0,2,0,0],
+        [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+        [0,0,0,1,0,0,0,2,2,0,0,0,1,0,0,0],
+        [0,0,0,1,0,0,0,2,2,0,0,0,1,0,0,0],
+        [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+        [0,0,2,0,0,1,0,0,0,0,1,0,0,2,0,0],
+        [0,0,2,0,0,0,0,1,1,0,0,0,0,2,0,0],
+        [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+        [0,0,0,0,0,2,2,0,0,2,2,0,0,0,0,0],
+        [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+        [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+      ],
+
+      INITIAL_UNITS: [
+        // 3 Játékos zsoldos
+        { id: "p1", team: "player", name: "Farkas",  x: 5,  y: 11, dir: -Math.PI/2, hp: 100, maxHp: 100, ap: 18, maxAp: 18, marksmanship: 78, exp: 3, weaponId: "rifle",  stance: "crouch", bandages: 2 },
+        { id: "p2", team: "player", name: "Kobra",   x: 2,  y: 12, dir: -Math.PI/2, hp: 85,  maxHp: 85,  ap: 16, maxAp: 16, marksmanship: 84, exp: 4, weaponId: "sniper", stance: "stand",  bandages: 2 },
+        { id: "p3", team: "player", name: "Bika",    x: 11, y: 11, dir: -Math.PI/2, hp: 110, maxHp: 110, ap: 18, maxAp: 18, marksmanship: 72, exp: 2, weaponId: "smg",    stance: "stand",  bandages: 2 },
+        // 4 Ellenséges katona vegyes testhelyzetben (álló, guggoló, fekvő fedezék mögött, fal mellett guggoló)
+        { id: "e1", team: "enemy",  name: "Gárda-1",   x: 5,  y: 4, dir: Math.PI/2, hp: 80, maxHp: 80, ap: 16, maxAp: 16, marksmanship: 70, exp: 2, weaponId: "rifle",  stance: "crouch", bandages: 1 },
+        { id: "e2", team: "enemy",  name: "Őrszem-2",  x: 12, y: 4, dir: Math.PI/2, hp: 75, maxHp: 75, ap: 16, maxAp: 16, marksmanship: 72, exp: 2, weaponId: "rifle",  stance: "crouch", bandages: 1 },
+        { id: "e3", team: "enemy",  name: "Lövész-3",  x: 7,  y: 2, dir: Math.PI/2, hp: 70, maxHp: 70, ap: 16, maxAp: 16, marksmanship: 74, exp: 3, weaponId: "pistol", stance: "prone",  bandages: 1 },
+        { id: "e4", team: "enemy",  name: "Rohamos-4", x: 10, y: 6, dir: Math.PI/2, hp: 85, maxHp: 85, ap: 16, maxAp: 16, marksmanship: 68, exp: 2, weaponId: "smg",    stance: "stand",  bandages: 1 }
+      ]
+    };
+
+    /* =====================================================================
+       3. RAYCAST_25D — 2.5D magassági raycast, LOS és fizikai átjutás (CTGT)
+       ===================================================================== */
+    const RAYCAST_25D = {
+      inBounds(x, y) {
+        return x >= 0 && y >= 0 && x < DATA.GRID_SIZE && y < DATA.GRID_SIZE;
+      },
+
+      getTileId(map, x, y) {
+        if (!this.inBounds(x, y)) return DATA.TILE.WALL;
+        return map[y][x];
+      },
+
+      getTile(map, x, y) {
+        return DATA.TILES[this.getTileId(map, x, y)];
+      },
+
+      distance(x0, y0, x1, y1) {
+        return Math.hypot(x1 - x0, y1 - y0);
+      },
+
+      clamp(v, min, max) {
+        return Math.max(min, Math.min(max, v));
+      },
+
+      /**
+       * 2.5D raycast (x0+0.5, y0+0.5, z0) -> (x1+0.5, y1+0.5, z1)
+       * 0.05 mező lépésközzel vizsgálja a köztes csempéket.
+       */
+      trace(map, x0, y0, z0, x1, y1, z1) {
+        const totalDist = this.distance(x0, y0, x1, y1);
+        if (totalDist === 0) {
+          return {
+            ctgt: 100, blocked: false, blockReason: null, shooterProneBlocked: false,
+            blockTile: null, grazedCovers: [], obstacles: [], totalDist: 0, z0, z1
+          };
+        }
+
+        const steps = Math.max(1, Math.ceil(totalDist / 0.05));
+        const sx = x0 + 0.5, sy = y0 + 0.5;
+        const ex = x1 + 0.5, ey = y1 + 0.5;
+
+        // Köztes csempék összegyűjtése (zMin, zMax, tMin, tMax)
+        const tileMap = new Map();
+        const orderedTiles = [];
+
+        for (let i = 1; i < steps; i++) {
+          const t = i / steps;
+          const rx = sx + (ex - sx) * t;
+          const ry = sy + (ey - sy) * t;
+          const rz = z0 + (z1 - z0) * t;
+          const cx = Math.floor(rx);
+          const cy = Math.floor(ry);
+
+          if ((cx === x0 && cy === y0) || (cx === x1 && cy === y1)) continue;
+          const key = `${cx},${cy}`;
+          if (!tileMap.has(key)) {
+            const entry = {
+              x: cx, y: cy,
+              tid: this.getTileId(map, cx, cy),
+              zMin: rz, zMax: rz,
+              tMin: t, tMax: t
+            };
+            tileMap.set(key, entry);
+            orderedTiles.push(entry);
+          } else {
+            const entry = tileMap.get(key);
+            if (rz < entry.zMin) entry.zMin = rz;
+            if (rz > entry.zMax) entry.zMax = rz;
+            if (t > entry.tMax) entry.tMax = t;
+          }
+        }
+
+        let ctgt = 100;
+        let blocked = false;
+        let blockReason = null;
+        let shooterProneBlocked = false;
+        let blockTile = null;
+        const grazedCovers = [];
+        const obstacles = [];
+
+        for (const tile of orderedTiles) {
+          if (tile.tid === DATA.TILE.OPEN) continue;
+
+          const distFromShooter = this.distance(x0, y0, tile.x, tile.y);
+          const distToTarget = this.distance(tile.x, tile.y, x1, y1);
+          const height = DATA.TILES[tile.tid].height;
+
+          const obsInfo = {
+            x: tile.x, y: tile.y, tid: tile.tid, height,
+            tMin: tile.tMin, tMax: tile.tMax, zMin: tile.zMin,
+            status: "clear", hitCoverChance: 0
+          };
+          obstacles.push(obsInfo);
+
+          if (tile.tid === DATA.TILE.WALL) {
+            obsInfo.status = "blocked";
+            ctgt = 0;
+            blocked = true;
+            blockReason = "BLOKKOLVA (magas fal)";
+            blockTile = { x: tile.x, y: tile.y };
+            break;
+          }
+
+          if (tile.tid === DATA.TILE.LOW_COVER) {
+            if (distFromShooter <= 1.55) {
+              // Közvetlenül a lövő melletti alacsony fedezék
+              if (z0 < 0.85) {
+                obsInfo.status = "blocked";
+                ctgt = 0;
+                blocked = true;
+                shooterProneBlocked = true;
+                blockReason = "BLOKKOLVA (fekve alacsony fedezék mögött)";
+                blockTile = { x: tile.x, y: tile.y };
+                break;
+              } else if (z0 >= 1.05 && tile.zMin >= 0.85) {
+                // Állva vagy guggolva kitámaszt a saját fedezéke fölött
+                obsInfo.status = "own-clear";
+              } else if (tile.zMin < 0.85) {
+                obsInfo.status = "blocked";
+                ctgt = 0;
+                blocked = true;
+                blockReason = "BLOKKOLVA (saját fedezékbe bukik a lövés)";
+                blockTile = { x: tile.x, y: tile.y };
+                break;
+              }
+            } else {
+              // Köztes vagy célpont előtti alacsony fedezék
+              if (tile.zMin < 0.82) {
+                obsInfo.status = "blocked";
+                ctgt = 0;
+                blocked = true;
+                blockReason = "TELJES TAKARÁS (alacsony fedezék)";
+                blockTile = { x: tile.x, y: tile.y };
+                break;
+              } else if (tile.zMin <= 1.18) {
+                // Felső él / súrolási sáv (JA2 ResolveHitOnLowStructureTop elv)
+                const nearTargetBonus = distToTarget <= 1.55 ? 15 : 0;
+                const hitCoverChance = this.clamp(Math.round(25 + totalDist * 2.5 + nearTargetBonus), 10, 75);
+                obsInfo.status = "graze";
+                obsInfo.hitCoverChance = hitCoverChance;
+                ctgt = ctgt * (1 - hitCoverChance / 100);
+                grazedCovers.push({ x: tile.x, y: tile.y, hitCoverChance });
+              } else {
+                obsInfo.status = "clear";
+              }
+            }
+          }
+        }
+
+        return {
+          ctgt: blocked ? 0 : Math.max(0, Math.round(ctgt)),
+          blocked,
+          blockReason,
+          shooterProneBlocked,
+          blockTile,
+          grazedCovers,
+          obstacles,
+          totalDist,
+          z0,
+          z1
+        };
+      },
+
+      // Látóvonal egység észleléséhez: eyeZ -> target.headZ nem ütközik tömör akadályba
+      canSeeUnit(map, observer, target) {
+        const obsSt = DATA.STANCES[observer.stance];
+        const tgtSt = DATA.STANCES[target.stance];
+        const res = this.trace(map, observer.x, observer.y, obsSt.eyeZ, target.x, target.y, tgtSt.headZ);
+        return !res.blocked;
+      },
+
+      // Mező láthatósága (LOS overlay-hez)
+      canSeeTile(map, observer, tx, ty) {
+        const obsSt = DATA.STANCES[observer.stance];
+        const res = this.trace(map, observer.x, observer.y, obsSt.eyeZ, tx, ty, 1.40);
+        return !res.blocked;
+      },
+
+      // Szomszédos fedezék-élek kirajzoláshoz
+      tileCoverSides(map, x, y) {
+        const sides = [];
+        const dirs = [
+          { dx: 0, dy: -1, side: "N" }, { dx: 1, dy: 0, side: "E" },
+          { dx: 0, dy: 1, side: "S" },  { dx: -1, dy: 0, side: "W" }
+        ];
+        for (const d of dirs) {
+          const tid = this.getTileId(map, x + d.dx, y + d.dy);
+          if (tid === DATA.TILE.WALL) sides.push({ side: d.side, type: "WALL" });
+          else if (tid === DATA.TILE.LOW_COVER) sides.push({ side: d.side, type: "LOW_COVER" });
+        }
+        return sides;
+      }
+    };
+
+    /* =====================================================================
+       4. PATHFINDING (A*) — Valós AP költséggel
+       ===================================================================== */
+    const PATHFINDING = {
+      findPath(state, unit, gx, gy) {
+        if (!RAYCAST_25D.inBounds(gx, gy)) return null;
+        if (unit.x === gx && unit.y === gy) return { path: [], cost: 0 };
+        if (!RAYCAST_25D.getTile(state.map, gx, gy).walk) return null;
+        if (state.units.some(u => u.alive && u.x === gx && u.y === gy)) return null;
+
+        const baseMove = DATA.STANCES[unit.stance].apMove;
+        const diagMove = Math.ceil(baseMove * 1.4);
+        const key = (x, y) => `${x},${y}`;
+        const open = [{ x: unit.x, y: unit.y, g: 0, f: Math.hypot(gx - unit.x, gy - unit.y) * baseMove }];
+        const cameFrom = new Map();
+        const gScore = new Map([[key(unit.x, unit.y), 0]]);
+        const closed = new Set();
+
+        const dirs = [
+          { dx: 1, dy: 0, diag: false }, { dx: -1, dy: 0, diag: false },
+          { dx: 0, dy: 1, diag: false }, { dx: 0, dy: -1, diag: false },
+          { dx: 1, dy: 1, diag: true },  { dx: -1, dy: 1, diag: true },
+          { dx: 1, dy: -1, diag: true }, { dx: -1, dy: -1, diag: true }
+        ];
+
+        while (open.length > 0) {
+          open.sort((a, b) => a.f - b.f);
+          const cur = open.shift();
+          const cKey = key(cur.x, cur.y);
+          if (closed.has(cKey)) continue;
+          closed.add(cKey);
+
+          if (cur.x === gx && cur.y === gy) {
+            const path = [];
+            let k = cKey;
+            while (cameFrom.has(k)) {
+              const n = cameFrom.get(k);
+              path.unshift({ x: n.tx, y: n.ty, stepCost: n.stepCost });
+              k = n.from;
+            }
+            return { path, cost: cur.g };
+          }
+
+          for (const d of dirs) {
+            const nx = cur.x + d.dx;
+            const ny = cur.y + d.dy;
+            if (!RAYCAST_25D.inBounds(nx, ny)) continue;
+            if (!RAYCAST_25D.getTile(state.map, nx, ny).walk) continue;
+            if (state.units.some(u => u.alive && u.x === nx && u.y === ny && u.id !== unit.id)) continue;
+
+            if (d.diag) {
+              if (!RAYCAST_25D.getTile(state.map, cur.x + d.dx, cur.y).walk &&
+                  !RAYCAST_25D.getTile(state.map, cur.x, cur.y + d.dy).walk) {
+                continue;
+              }
+            }
+
+            const stepCost = d.diag ? diagMove : baseMove;
+            const tg = cur.g + stepCost;
+            const nKey = key(nx, ny);
+            if (tg < (gScore.has(nKey) ? gScore.get(nKey) : Infinity)) {
+              gScore.set(nKey, tg);
+              cameFrom.set(nKey, { from: cKey, tx: nx, ty: ny, stepCost });
+              open.push({ x: nx, y: ny, g: tg, f: tg + Math.hypot(gx - nx, gy - ny) * baseMove });
+            }
+          }
+        }
+        return null;
+      }
+    };
+
+    /* =====================================================================
+       5. COMBAT — Kétlépcsős JA2-szerű CTH × CTGT számítás
+       ===================================================================== */
+    const COMBAT = {
+      clamp(v, min, max) {
+        return Math.max(min, Math.min(max, Math.round(v)));
+      },
+
+      getApCost(unit, aimLevel) {
+        const w = DATA.WEAPONS[unit.weaponId];
+        return w.apFire + this.clamp(aimLevel || 0, 0, 4);
+      },
+
+      evaluateShot(state, shooter, target, opts = {}) {
+        const w = DATA.WEAPONS[shooter.weaponId];
+        const aimLevel = this.clamp(opts.aimLevel || 0, 0, 4);
+        const partId = opts.bodyPart || "torso";
+        const part = DATA.BODY_PARTS[partId] || DATA.BODY_PARTS.torso;
+        const shSt = DATA.STANCES[shooter.stance];
+        const tgSt = DATA.STANCES[target.stance];
+        const dist = RAYCAST_25D.distance(shooter.x, shooter.y, target.x, target.y);
+        const apCost = this.getApCost(shooter, aimLevel);
+
+        // 1. 2.5D Raycast -> CTGT
+        const ray = RAYCAST_25D.trace(
+          state.map,
+          shooter.x, shooter.y, shSt.firingZ,
+          target.x, target.y, tgSt[part.zKey]
+        );
+
+        // 2. JA2-szerű CTH (célzási pontosság) bontása
+        const modifiers = [];
+        let cth = Math.round(shooter.marksmanship);
+        modifiers.push({ label: "Alap célzás", value: cth, kind: "base" });
+
+        // Rálövés bónusz (ugyanarra a célpontra)
+        if (shooter.lastTargetId && shooter.lastTargetId === target.id) {
+          cth += 10;
+          modifiers.push({ label: "Rálövés bónusz", value: 10, kind: "pos" });
+        }
+
+        // Lövő testhelyzete
+        if (shooter.stance === "crouch") {
+          const b = Math.min(10, Math.floor(dist));
+          if (b > 0) {
+            cth += b;
+            modifiers.push({ label: "Lövő: Guggolva", value: b, kind: "pos" });
+          }
+        } else if (shooter.stance === "prone") {
+          if (dist > 3) {
+            const b = Math.min(15, Math.floor(dist));
+            cth += b;
+            modifiers.push({ label: "Lövő: Fekve", value: b, kind: "pos" });
+          } else if (target.stance === "stand") {
+            let pen = 0;
+            if (partId === "head") pen = Math.max(0, (4 - Math.floor(dist)) * 10);
+            else if (partId === "torso") pen = Math.max(0, (3 - Math.floor(dist)) * 10);
+            if (pen > 0) {
+              cth -= pen;
+              modifiers.push({ label: "Közelről fekve állóra", value: -pen, kind: "neg" });
+            }
+          }
+        }
+
+        // Extra célzás AP
+        if (aimLevel > 0) {
+          const ab = aimLevel * 10;
+          cth += ab;
+          modifiers.push({ label: `Extra célzás (+${aimLevel} AP)`, value: ab, kind: "pos" });
+        }
+
+        // Távolsággörbe (NORMAL_RANGE = 9 mező)
+        const normMod = Math.round((9 - dist) * 3);
+        if (normMod !== 0) {
+          cth += normMod;
+          modifiers.push({
+            label: `Távolság (${dist.toFixed(1)}m vs 9m)`,
+            value: normMod,
+            kind: normMod > 0 ? "pos" : "neg"
+          });
+        }
+
+        // Fegyver hatótáv dropoff (maxRange / 3 fölött)
+        const dropStart = w.maxRange / 3;
+        if (dist > dropStart) {
+          const dropPen = Math.round((dist - dropStart) * 2.2);
+          if (dropPen > 0) {
+            cth -= dropPen;
+            modifiers.push({ label: `Fegyver szórás (${w.short})`, value: -dropPen, kind: "neg" });
+          }
+        }
+
+        // Testrész célzás
+        if (part.distPen > 0) {
+          const pp = Math.round(part.distPen * dist);
+          if (pp > 0) {
+            cth -= pp;
+            modifiers.push({ label: `Testrész: ${part.name}`, value: -pp, kind: "neg" });
+          }
+        }
+
+        // Célpont testhelyzete (dist > 2 felett)
+        if (dist > 2) {
+          if (target.stance === "crouch") {
+            const tp = Math.min(15, Math.round((dist - 2) * 3));
+            if (tp > 0) {
+              cth -= tp;
+              modifiers.push({ label: "Célpont: Guggolva", value: -tp, kind: "neg" });
+            }
+          } else if (target.stance === "prone") {
+            const tp = Math.min(30, Math.round((dist - 2) * 3));
+            if (tp > 0) {
+              cth -= tp;
+              modifiers.push({ label: "Célpont: Fekve", value: -tp, kind: "neg" });
+            }
+          }
+        }
+
+        // Célpont mozgása előző körben
+        if (target.tilesMoved > 0) {
+          const mp = Math.min(30, Math.floor(target.tilesMoved * 1.5));
+          if (mp > 0) {
+            cth -= mp;
+            modifiers.push({ label: `Célpont mozgott (${target.tilesMoved}m)`, value: -mp, kind: "neg" });
+          }
+        }
+
+        // Lövő sérülése
+        if (shooter.hp < shooter.maxHp) {
+          const missingFrac = (shooter.maxHp - shooter.hp) / shooter.maxHp;
+          const expMitigation = Math.max(0.5, 1 - (shooter.exp || 1) * 0.08);
+          const injPen = Math.min(45, Math.round(missingFrac * 45 * expMitigation));
+          if (injPen > 0) {
+            cth -= injPen;
+            modifiers.push({ label: "Lövő sérült", value: -injPen, kind: "neg" });
+          }
+        }
+
+        // Max hatótávon túl a CTH feleződik
+        if (dist > w.maxRange) {
+          const before = cth;
+          cth = Math.floor(cth / 2);
+          modifiers.push({ label: `Max hatótávon túl (>${w.maxRange}m, ÷2)`, value: cth - before, kind: "neg" });
+        }
+
+        cth = this.clamp(cth, 1, 99);
+        const effective = Math.round((cth * ray.ctgt) / 100);
+
+        return {
+          cth,
+          ctgt: ray.ctgt,
+          effective,
+          blocked: ray.blocked,
+          blockReason: ray.blockReason,
+          shooterProneBlocked: ray.shooterProneBlocked,
+          ray,
+          modifiers,
+          apCost,
+          dist,
+          part,
+          weapon: w
+        };
+      },
+
+      // Mindhárom testrész gyors kiértékelése
+      evaluateAllParts(state, shooter, target, aimLevel) {
+        return {
+          head:  this.evaluateShot(state, shooter, target, { bodyPart: "head",  aimLevel }),
+          torso: this.evaluateShot(state, shooter, target, { bodyPart: "torso", aimLevel }),
+          legs:  this.evaluateShot(state, shooter, target, { bodyPart: "legs",  aimLevel })
+        };
+      }
+    };
+
+    /* =====================================================================
+       6. SELF_TEST — 8 pontos automatikus unit teszt készlet
+       ===================================================================== */
+    const SELF_TEST = {
+      runAll() {
+        const emptyMap = () => Array.from({ length: 16 }, () => Array(16).fill(DATA.TILE.OPEN));
+        const mk = (ov) => ({
+          id: "u", team: "player", x: 5, y: 5, hp: 100, maxHp: 100, ap: 18, maxAp: 18,
+          marksmanship: 78, exp: 3, weaponId: "rifle", stance: "stand", tilesMoved: 0, lastTargetId: null, ...ov
+        });
+
+        const tests = [];
+
+        // 1. Nyílt 2 mezős lövés törzsre: CTGT=100%, CTH>=80%
+        {
+          const map = emptyMap();
+          const s = mk({ x: 5, y: 7, stance: "stand" });
+          const t = mk({ x: 5, y: 5, stance: "stand" });
+          const r = COMBAT.evaluateShot({ map }, s, t, { bodyPart: "torso" });
+          tests.push({
+            name: "1. Nyílt 2m törzsre",
+            pass: r.ctgt === 100 && r.cth >= 80,
+            detail: `CTGT=${r.ctgt}%, CTH=${r.cth}%`
+          });
+        }
+
+        // 2. Fekve közvetlen alacsony fedezék mögött: CTGT=0%
+        {
+          const map = emptyMap();
+          map[9][5] = DATA.TILE.LOW_COVER;
+          const s = mk({ x: 5, y: 10, stance: "prone" });
+          const t = mk({ x: 5, y: 5, stance: "stand" });
+          const r = COMBAT.evaluateShot({ map }, s, t, { bodyPart: "torso" });
+          tests.push({
+            name: "2. Fekve alacsony fedezék mögött",
+            pass: r.ctgt === 0 && r.shooterProneBlocked,
+            detail: `CTGT=${r.ctgt}% (${r.blockReason})`
+          });
+        }
+
+        // 3. Guggolva saját alacsony fedezék fölött álló ellenfél törzsére: CTGT=100%
+        {
+          const map = emptyMap();
+          map[9][5] = DATA.TILE.LOW_COVER;
+          const s = mk({ x: 5, y: 10, stance: "crouch" });
+          const t = mk({ x: 5, y: 5, stance: "stand" });
+          const r = COMBAT.evaluateShot({ map }, s, t, { bodyPart: "torso" });
+          tests.push({
+            name: "3. Guggolva saját fedezék fölött",
+            pass: r.ctgt === 100,
+            detail: `CTGT=${r.ctgt}%, CTH=${r.cth}%`
+          });
+        }
+
+        // 4. Alacsony fedezék mögött álló célpont: Láb CTGT=0%, Fej CTGT=100%
+        {
+          const map = emptyMap();
+          map[6][5] = DATA.TILE.LOW_COVER;
+          const s = mk({ x: 5, y: 11, stance: "stand" });
+          const t = mk({ x: 5, y: 5, stance: "stand" });
+          const rl = COMBAT.evaluateShot({ map }, s, t, { bodyPart: "legs" });
+          const rh = COMBAT.evaluateShot({ map }, s, t, { bodyPart: "head" });
+          tests.push({
+            name: "4. Fedezék mögött álló (Láb vs Fej)",
+            pass: rl.ctgt === 0 && rh.ctgt === 100,
+            detail: `Láb=${rl.ctgt}%, Fej=${rh.ctgt}%`
+          });
+        }
+
+        // 5. Alacsony fedezék mögött guggoló célpont: Törzs CTGT=0%, Fej CTGT>0%
+        {
+          const map = emptyMap();
+          map[6][5] = DATA.TILE.LOW_COVER;
+          const s = mk({ x: 5, y: 11, stance: "crouch" });
+          const t = mk({ x: 5, y: 5, stance: "crouch" });
+          const rt = COMBAT.evaluateShot({ map }, s, t, { bodyPart: "torso" });
+          const rh = COMBAT.evaluateShot({ map }, s, t, { bodyPart: "head" });
+          tests.push({
+            name: "5. Fedezék mögött guggoló (Törzs vs Fej)",
+            pass: rt.ctgt === 0 && rh.ctgt > 0,
+            detail: `Törzs=${rt.ctgt}%, Fej=${rh.ctgt}%`
+          });
+        }
+
+        // 6. Alacsony fedezék mögött fekvő célpont szemből: minden testrész CTGT=0%
+        {
+          const map = emptyMap();
+          map[6][5] = DATA.TILE.LOW_COVER;
+          const s = mk({ x: 5, y: 11, stance: "stand" });
+          const t = mk({ x: 5, y: 5, stance: "prone" });
+          const all = COMBAT.evaluateAllParts({ map }, s, t, 0);
+          tests.push({
+            name: "6. Fedezék mögött fekvő szemből",
+            pass: all.head.ctgt === 0 && all.torso.ctgt === 0 && all.legs.ctgt === 0,
+            detail: `F=${all.head.ctgt}%, T=${all.torso.ctgt}%, L=${all.legs.ctgt}%`
+          });
+        }
+
+        // 7. Oldalba kapva (flank): alacsony fedezék mögötti guggoló célpont törzse CTGT=100%
+        {
+          const map = emptyMap();
+          map[6][5] = DATA.TILE.LOW_COVER;
+          const s = mk({ x: 10, y: 5, stance: "stand" });
+          const t = mk({ x: 5, y: 5, stance: "crouch" });
+          const r = COMBAT.evaluateShot({ map }, s, t, { bodyPart: "torso" });
+          tests.push({
+            name: "7. Oldalba kapva (Flank)",
+            pass: r.ctgt === 100,
+            detail: `Törzs CTGT=${r.ctgt}%`
+          });
+        }
+
+        // 8. Magas fal blokkol minden testrészt: Fej/Törzs/Láb CTGT=0%
+        {
+          const map = emptyMap();
+          map[8][5] = DATA.TILE.WALL;
+          const s = mk({ x: 5, y: 11, stance: "stand" });
+          const t = mk({ x: 5, y: 5, stance: "stand" });
+          const all = COMBAT.evaluateAllParts({ map }, s, t, 0);
+          tests.push({
+            name: "8. Magas fal minden testrészt blokkol",
+            pass: all.head.ctgt === 0 && all.torso.ctgt === 0 && all.legs.ctgt === 0,
+            detail: `F=${all.head.ctgt}%, T=${all.torso.ctgt}%, L=${all.legs.ctgt}%`
+          });
+        }
+
+        const passed = tests.filter(t => t.pass).length;
+        return { passed, total: tests.length, allPass: passed === tests.length, tests };
+      }
+    };
+
+    /* =====================================================================
+       7. AUDIO — Web Audio API (biztonságos, csak interakció után indul)
+       ===================================================================== */
+    const AUDIO = {
+      ctx: null,
+      enabled: true,
+      unlocked: false,
+
+      unlock() {
+        this.unlocked = true;
+        if (!this.enabled) return;
+        try {
+          if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) this.ctx = new AC();
+          }
+          if (this.ctx && this.ctx.state === "suspended") {
+            this.ctx.resume().catch(() => {});
+          }
+        } catch (_) {}
+      },
+
+      getCtx() {
+        if (!this.enabled || !this.unlocked) return null;
+        if (!this.ctx) this.unlock();
+        return this.ctx;
+      },
+
+      tone(freq, dur, type = "sine", vol = 0.07, slide = null) {
+        const ctx = this.getCtx();
+        if (!ctx) return;
+        try {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, ctx.currentTime);
+          if (slide) osc.frequency.exponentialRampToValueAtTime(slide, ctx.currentTime + dur);
+          gain.gain.setValueAtTime(vol, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + dur);
+        } catch (_) {}
+      },
+
+      noise(dur, vol = 0.11, cutoff = 1400) {
+        const ctx = this.getCtx();
+        if (!ctx) return;
+        try {
+          const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+          const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
+          }
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          const flt = ctx.createBiquadFilter();
+          flt.type = "lowpass";
+          flt.frequency.value = cutoff;
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(vol, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+          src.connect(flt);
+          flt.connect(gain);
+          gain.connect(ctx.destination);
+          src.start();
+        } catch (_) {}
+      },
+
+      step() { this.tone(130, 0.04, "triangle", 0.03, 75); },
+      shot(kind) {
+        if (kind === "sniper") { this.noise(0.22, 0.15, 2000); this.tone(210, 0.15, "sawtooth", 0.07, 50); }
+        else if (kind === "pistol") { this.noise(0.09, 0.09, 1300); this.tone(180, 0.06, "triangle", 0.04, 80); }
+        else { this.noise(0.13, 0.12, 1600); this.tone(165, 0.08, "square", 0.04, 65); }
+      },
+      hit() { this.tone(310, 0.08, "sawtooth", 0.06, 130); },
+      coverHit() { this.noise(0.14, 0.15, 450); this.tone(90, 0.12, "sine", 0.09, 40); },
+      crit() { this.tone(560, 0.14, "square", 0.07, 190); },
+      miss() { this.tone(860, 0.06, "sine", 0.025, 410); },
+      reload() { this.tone(420, 0.06, "square", 0.04); setTimeout(() => this.tone(620, 0.08, "square", 0.04), 95); },
+      heal() { this.tone(520, 0.14, "sine", 0.06, 780); },
+      overwatch() { this.tone(680, 0.11, "triangle", 0.05, 920); }
+    };
+
+    /* =====================================================================
+       8. ENGINE — Állapot, lövés lebonyolítása, elnyomás, körváltás
+       ===================================================================== */
+    const ENGINE = {
+      createInitialState(seedStr) {
+        PRNG.init(seedStr);
+        const units = DATA.INITIAL_UNITS.map(u => {
+          const w = DATA.WEAPONS[u.weaponId];
+          return {
+            ...u,
+            alive: true,
+            ammo: w.magSize,
+            maxAmmo: w.magSize,
+            bleeding: 0,
+            suppression: 0,
+            tilesMoved: 0,
+            lastTargetId: null,
+            overwatch: false,
+            renderX: u.x,
+            renderY: u.y
+          };
+        });
+        return {
+          turn: 1,
+          phase: "player",
+          winner: null,
+          map: DATA.MAP.map(r => [...r]),
+          units,
+          selectedUnitId: "p1",
+          aimLevel: 0,
+          bodyPart: "torso",
+          logs: [],
+          stats: { playerShots: 0, playerHits: 0, coverAbsorbed: 0 },
+          busy: false
+        };
+      },
+
+      addLog(state, text, cls = "") {
+        state.logs.unshift({ text, cls });
+        if (state.logs.length > 100) state.logs.pop();
+      },
+
+      getUnit(state, id) {
+        return state.units.find(u => u.id === id) || null;
+      },
+
+      checkVictory(state) {
+        const pAlive = state.units.some(u => u.team === "player" && u.alive);
+        const eAlive = state.units.some(u => u.team === "enemy" && u.alive);
+        if (!eAlive) {
+          state.phase = "over";
+          state.winner = "player";
+          this.addLog(state, "GYŐZELEM! Minden ellenség semlegesítve.", "sys");
+          return true;
+        }
+        if (!pAlive) {
+          state.phase = "over";
+          state.winner = "enemy";
+          this.addLog(state, "VERESÉG! A csapatod elesett.", "enemy");
+          return true;
+        }
+        return false;
+      },
+
+      // Elnyomás (Suppression) kiosztása minden ellenséges egységnek, akinek 1 mezőn belül elhúz a golyó
+      applySuppression(state, shooter, endX, endY) {
+        const sx = shooter.x + 0.5, sy = shooter.y + 0.5;
+        const ex = endX + 0.5, ey = endY + 0.5;
+        const dx = ex - sx, dy = ey - sy;
+        const len2 = dx * dx + dy * dy;
+        if (len2 === 0) return;
+
+        for (const u of state.units) {
+          if (!u.alive || u.team === shooter.team) continue;
+          const ux = u.x + 0.5, uy = u.y + 0.5;
+          const t = Math.max(0, Math.min(1, ((ux - sx) * dx + (uy - sy) * dy) / len2));
+          const px = sx + t * dx, py = sy + t * dy;
+          const distToLine = Math.hypot(ux - px, uy - py);
+
+          if (distToLine <= 1.25) {
+            // Guggolva 25%, fekve 44% eséllyel elkerüli
+            const avoidChance = u.stance === "prone" ? 0.44 : (u.stance === "crouch" ? 0.25 : 0);
+            if (PRNG.next() >= avoidChance) {
+              if (u.suppression < 3) {
+                u.suppression++;
+                this.addLog(state, `${u.name} ELNYOMVA! (-${u.suppression * 2} AP jövő körben)`, "sup");
+                RENDERER.addFloatingText(u.x, u.y, "ELNYOMVA", "#f0883e");
+              }
+            }
+          }
+        }
+      },
+
+      applyAction(state, action) {
+        const u = this.getUnit(state, action.unitId);
+
+        if (action.type === "SET_STANCE") {
+          if (!u || !u.alive || state.phase !== "player" || u.stance === action.stance) return;
+          const cost = DATA.STANCES[action.stance].changeAp;
+          if (u.ap < cost) {
+            this.addLog(state, `${u.name}: nincs elég AP (${cost} AP kell).`, "miss");
+            return;
+          }
+          u.ap -= cost;
+          u.stance = action.stance;
+          this.addLog(state, `${u.name} testhelyzete: ${DATA.STANCES[action.stance].name} (-${cost} AP).`, "sys");
+          AUDIO.step();
+          return;
+        }
+
+        if (action.type === "RELOAD") {
+          if (!u || !u.alive || u.ap < 4 || u.ammo === u.maxAmmo) return;
+          u.ap -= 4;
+          u.ammo = u.maxAmmo;
+          this.addLog(state, `${u.name} újratöltött (${u.ammo}/${u.maxAmmo}, -4 AP).`, "sys");
+          AUDIO.reload();
+          return;
+        }
+
+        if (action.type === "HEAL") {
+          if (!u || !u.alive || u.ap < 4 || u.bandages <= 0 || (u.bleeding === 0 && u.hp >= u.maxHp)) return;
+          u.ap -= 4;
+          u.bandages--;
+          u.bleeding = 0;
+          const gain = Math.min(20, u.maxHp - u.hp);
+          u.hp += gain;
+          this.addLog(state, `${u.name} bekötözte magát (+${gain} HP, vérzés elállítva, -4 AP).`, "hit");
+          RENDERER.addFloatingText(u.x, u.y, `+${gain} HP`, "#7ee787");
+          AUDIO.heal();
+          return;
+        }
+
+        if (action.type === "OVERWATCH") {
+          if (!u || !u.alive) return;
+          if (!u.overwatch && u.ap < 4) {
+            this.addLog(state, `${u.name}: legalább 4 AP kell az Őrszem módhoz.`, "miss");
+            return;
+          }
+          if (!u.overwatch) {
+            u.ap -= 4;
+            u.overwatch = true;
+            this.addLog(state, `${u.name} Őrszem mód: AKTÍV (-4 AP).`, "interrupt");
+            AUDIO.overwatch();
+          } else {
+            u.overwatch = false;
+            this.addLog(state, `${u.name} Őrszem mód: KI.`, "sys");
+          }
+          return;
+        }
+
+        if (action.type === "SHOOT") {
+          const target = this.getUnit(state, action.targetId);
+          if (!u || !target || !u.alive || !target.alive) return;
+
+          const shot = COMBAT.evaluateShot(state, u, target, {
+            aimLevel: action.aimLevel || 0,
+            bodyPart: action.bodyPart || "torso"
+          });
+
+          if (shot.blocked) {
+            this.addLog(state, `${u.name}: nem lőhető (${shot.blockReason}).`, "cover");
+            return;
+          }
+          if (!action.isInterrupt && u.ap < shot.apCost) {
+            this.addLog(state, `${u.name}: nincs elég AP (${shot.apCost} AP kell).`, "miss");
+            return;
+          }
+          if (u.ammo <= 0) {
+            this.addLog(state, `${u.name}: üres a tár! Nyomd meg az R gombot.`, "miss");
+            return;
+          }
+
+          if (!action.isInterrupt) {
+            u.ap = Math.max(0, u.ap - shot.apCost);
+          } else {
+            u.overwatch = false;
+          }
+
+          u.ammo--;
+          u.lastTargetId = target.id;
+          u.dir = Math.atan2(target.y - u.y, target.x - u.x);
+          if (u.team === "player") state.stats.playerShots++;
+
+          AUDIO.shot(shot.weapon.kind);
+          RENDERER.addMuzzleFlash(u.x, u.y, u.dir);
+
+          const roll = PRNG.roll100();
+          const hitBy = shot.cth - roll.val;
+          const prefix = action.isInterrupt ? "[ŐRSZEM] " : "";
+
+          if (hitBy >= 0) {
+            // Célon van a lövés -> ellenőrizzük a súrolt alacsony fedezékeket
+            let stoppedByCover = false;
+            let throughCover = false;
+            let hitCoverTile = null;
+
+            for (const gc of shot.ray.grazedCovers) {
+              const covRoll = PRNG.roll100();
+              if (covRoll.val < gc.hitCoverChance) {
+                hitCoverTile = gc;
+                // 35% eséllyel csökkentett sebzéssel áthatol ("FEDEZÉKEN ÁT!")
+                if (PRNG.next() < 0.35) {
+                  throughCover = true;
+                  RENDERER.addDustSparks(gc.x, gc.y);
+                } else {
+                  stoppedByCover = true;
+                }
+                break;
+              }
+            }
+
+            if (stoppedByCover && hitCoverTile) {
+              state.stats.coverAbsorbed++;
+              RENDERER.addTracer(u.x, u.y, hitCoverTile.x, hitCoverTile.y, "cover");
+              RENDERER.addDustSparks(hitCoverTile.x, hitCoverTile.y);
+              RENDERER.addFloatingText(hitCoverTile.x, hitCoverTile.y, "FEDEZÉK ELNYELTE!", "#ffd97d");
+              AUDIO.coverHit();
+              this.addLog(
+                state,
+                `${prefix}[RNG #${roll.idx}] ${u.name} → ${target.name} (${shot.part.name}): CTH ${roll.val}≤${shot.cth} → FEDEZÉK ELNYELTE!`,
+                "cover"
+              );
+              this.applySuppression(state, u, hitCoverTile.x, hitCoverTile.y);
+            } else {
+              // TALÁLAT!
+              if (u.team === "player") state.stats.playerHits++;
+              const fluke = PRNG.rangeInt(-25, 25);
+              const aimBonusPct = Math.floor(hitBy / 2);
+              const isCrit = hitBy >= 45 || (shot.part.id === "head" && hitBy >= 25);
+              let dmg = Math.round(
+                shot.weapon.dmg *
+                ((100 + fluke + aimBonusPct) / 100) *
+                shot.part.dmgMult *
+                (throughCover ? 0.55 : 1.0)
+              );
+              dmg = Math.max(1, dmg);
+
+              target.hp = Math.max(0, target.hp - dmg);
+              RENDERER.addTracer(u.x, u.y, target.x, target.y, throughCover ? "cover" : "hit");
+              RENDERER.triggerFlash(target.id);
+              this.applySuppression(state, u, target.x, target.y);
+
+              let extra = "";
+              if (target.alive) {
+                if (PRNG.next() < shot.part.bleedChance) {
+                  const bl = shot.part.id === "head" ? 2 : 1;
+                  target.bleeding = Math.min(3, target.bleeding + bl);
+                  extra += `, vérzés +${bl}`;
+                }
+                // Láblövés földre vitel (knockdown)
+                if (shot.part.id === "legs" && dmg >= 14 && target.stance === "stand") {
+                  target.stance = "prone";
+                  extra += ", FÖLDRE VITEL!";
+                  RENDERER.addFloatingText(target.x, target.y - 0.35, "FÖLDRE VITEL!", "#ffd97d");
+                }
+              }
+
+              const tag = throughCover ? "FEDEZÉKEN ÁT!" : (isCrit ? "KRITIKUS!" : "TALÁLAT");
+              this.addLog(
+                state,
+                `${prefix}[RNG #${roll.idx}] ${u.name} → ${target.name} (${shot.part.name}): ${roll.val}≤${shot.cth}% (+${aimBonusPct}% sebz.) → ${tag} -${dmg} HP${extra}`,
+                isCrit ? "crit" : (u.team === "player" ? "hit" : "enemy")
+              );
+              RENDERER.addFloatingText(
+                target.x, target.y,
+                throughCover ? `ÁT -${dmg}` : `-${dmg}${isCrit ? "!" : ""}`,
+                isCrit ? "#ffd97d" : (throughCover ? "#79c0ff" : "#ff6b6b")
+              );
+              if (isCrit) AUDIO.crit(); else AUDIO.hit();
+
+              if (target.hp <= 0) {
+                target.alive = false;
+                target.overwatch = false;
+                this.addLog(state, `☠ ${target.name} harcképtelenné vált!`, u.team === "player" ? "crit" : "enemy");
+                this.checkVictory(state);
+              }
+            }
+          } else {
+            // MELLÉ — eltérített golyópálya (-hitBy arányában)
+            const missMag = Math.min(1.0, (-hitBy) / 60);
+            const sign = PRNG.next() < 0.5 ? 1 : -1;
+            const angle = Math.atan2(target.y - u.y, target.x - u.x) + sign * (0.08 + missMag * 0.24);
+            const dist = Math.min(14, shot.dist + 2.5);
+            const endX = Math.max(0, Math.min(DATA.GRID_SIZE - 1, u.x + Math.cos(angle) * dist));
+            const endY = Math.max(0, Math.min(DATA.GRID_SIZE - 1, u.y + Math.sin(angle) * dist));
+
+            RENDERER.addTracer(u.x, u.y, endX, endY, "miss");
+            RENDERER.addFloatingText(target.x, target.y, "MELLÉ", "#8b949e");
+            AUDIO.miss();
+            this.addLog(
+              state,
+              `${prefix}[RNG #${roll.idx}] ${u.name} → ${target.name} (${shot.part.name}): ${roll.val} > ${shot.cth}% → MELLÉ`,
+              "miss"
+            );
+            this.applySuppression(state, u, endX, endY);
+          }
+          return;
+        }
+
+        if (action.type === "CHEAT_HEAL") {
+          for (const unit of state.units) {
+            if (unit.team === "player" && unit.alive) {
+              unit.hp = unit.maxHp;
+              unit.ap = unit.maxAp;
+              unit.bleeding = 0;
+              unit.suppression = 0;
+              unit.ammo = unit.maxAmmo;
+              unit.bandages = 2;
+            }
+          }
+          this.addLog(state, "[DEBUG] Csapat gyógyítva, Max AP és tár feltöltve.", "sys");
+          AUDIO.heal();
+        }
+      },
+
+      startTeamTurn(state, team) {
+        for (const u of state.units) {
+          if (!u.alive || u.team !== team) continue;
+          u.overwatch = false;
+          u.tilesMoved = 0;
+
+          if (u.bleeding > 0) {
+            const bDmg = u.bleeding;
+            u.hp = Math.max(0, u.hp - bDmg);
+            this.addLog(state, `${u.name} vérzik (-${bDmg} HP).`, "enemy");
+            RENDERER.addFloatingText(u.x, u.y, `-${bDmg} vér`, "#f85149");
+            if (u.hp <= 0) {
+              u.alive = false;
+              this.addLog(state, `☠ ${u.name} elvérzett!`, "enemy");
+              continue;
+            }
+          }
+
+          const supPen = Math.min(6, u.suppression * 2);
+          u.ap = Math.max(4, u.maxAp - supPen);
+          if (supPen > 0) {
+            this.addLog(state, `${u.name} elnyomás alatt (-${supPen} AP).`, "sup");
+          }
+          u.suppression = 0;
+        }
+        this.checkVictory(state);
+      }
+    };
+
+    /* =====================================================================
+       9. AI — Okos JA2-szerű ellenséges MI (testrész-választás + 2.5D)
+       ===================================================================== */
+    const AI = {
+      delay(ms) { return new Promise(r => setTimeout(r, ms)); },
+
+      bestShotForEnemy(state, enemy) {
+        const players = state.units.filter(u => u.team === "player" && u.alive);
+        let best = null;
+        for (const p of players) {
+          const all = COMBAT.evaluateAllParts(state, enemy, p, 0);
+          for (const partId of ["head", "torso", "legs"]) {
+            const info = all[partId];
+            if (info.blocked || info.ctgt <= 0) continue;
+            // Súlyozott hatékonyság (fejlövés nagyobb sebzést ér)
+            const weight = partId === "head" ? 1.15 : (partId === "legs" ? 0.85 : 1.0);
+            const score = info.effective * weight;
+            if (!best || score > best.score) {
+              best = { target: p, partId, info, score };
+            }
+          }
+        }
+        return best;
+      },
+
+      async moveAlongPath(state, unit, path, stepDelay) {
+        for (const step of path) {
+          if (!unit.alive || state.phase === "over") break;
+          if (unit.ap < step.stepCost) break;
+          unit.dir = Math.atan2(step.y - unit.y, step.x - unit.x);
+          unit.ap -= step.stepCost;
+          unit.x = step.x;
+          unit.y = step.y;
+          unit.tilesMoved++;
+          AUDIO.step();
+          RENDERER.render(state);
+          await this.delay(stepDelay);
+
+          // Játékos Őrszem ellenőrzése
+          const watchers = state.units.filter(w => {
+            if (!(w.team === "player" && w.alive && w.overwatch && w.ammo > 0)) return false;
+            const s = COMBAT.evaluateShot(state, w, unit, { bodyPart: "torso" });
+            return !s.blocked && s.ctgt > 0;
+          });
+          if (watchers.length > 0) {
+            const w = watchers[0];
+            ENGINE.applyAction(state, {
+              type: "SHOOT", unitId: w.id, targetId: unit.id,
+              aimLevel: 0, bodyPart: "torso", isInterrupt: true
+            });
+            UI.syncAll();
+            await this.delay(stepDelay * 1.6);
+            if (!unit.alive || state.phase === "over") break;
+          }
+        }
+      },
+
+      async runEnemyTurn(state, fastAi) {
+        state.phase = "enemy";
+        state.busy = true;
+        ENGINE.startTeamTurn(state, "enemy");
+        UI.syncAll();
+
+        const stepDelay = fastAi ? 50 : 125;
+        const actDelay = fastAi ? 140 : 340;
+
+        try {
+          if (state.phase === "over") return;
+          await this.delay(actDelay);
+
+          const enemies = state.units.filter(u => u.team === "enemy" && u.alive);
+          for (const enemy of enemies) {
+            if (!enemy.alive || state.phase === "over") continue;
+
+            // 1. Kötözés, ha vérzik és kritikus HP-n van
+            if (enemy.bandages > 0 && enemy.ap >= 4 && enemy.bleeding > 0 && enemy.hp < enemy.maxHp * 0.6) {
+              ENGINE.applyAction(state, { type: "HEAL", unitId: enemy.id });
+              UI.syncAll();
+              await this.delay(actDelay);
+            }
+
+            // 2. Újratöltés, ha üres a tár
+            if (enemy.ammo <= 0 && enemy.ap >= 4) {
+              ENGINE.applyAction(state, { type: "RELOAD", unitId: enemy.id });
+              UI.syncAll();
+              await this.delay(actDelay);
+            }
+
+            // 3. Ha minden testrészre 0% CTGT-je van, próbáljon felguggolni/felállni vagy 1-3 mezőt lépni
+            let best = this.bestShotForEnemy(state, enemy);
+            if (!best && enemy.stance === "prone" && enemy.ap >= 2 + DATA.WEAPONS[enemy.weaponId].apFire) {
+              const oldSt = enemy.stance;
+              enemy.stance = "crouch";
+              const testBest = this.bestShotForEnemy(state, enemy);
+              if (testBest) {
+                enemy.ap -= 2;
+                ENGINE.addLog(state, `${enemy.name} felguggolt a fedezék fölé (-2 AP).`, "sys");
+                AUDIO.step();
+                best = testBest;
+                UI.syncAll();
+                await this.delay(actDelay * 0.6);
+              } else {
+                enemy.stance = oldSt;
+              }
+            }
+
+            if (!best && enemy.ap >= 4) {
+              // 1..3 mezős oldalmozgás keresése, ahonnan van tiszta lövés
+              let moveBest = null;
+              const reserve = DATA.WEAPONS[enemy.weaponId].apFire;
+              const budget = Math.max(0, enemy.ap - reserve);
+              if (budget >= 2) {
+                for (let dy = -3; dy <= 3; dy++) {
+                  for (let dx = -3; dx <= 3; dx++) {
+                    const nx = enemy.x + dx, ny = enemy.y + dy;
+                    if (!RAYCAST_25D.inBounds(nx, ny) || !RAYCAST_25D.getTile(state.map, nx, ny).walk) continue;
+                    if (state.units.some(u => u.alive && u.x === nx && u.y === ny)) continue;
+                    const p = PATHFINDING.findPath(state, enemy, nx, ny);
+                    if (!p || p.path.length === 0 || p.cost > budget) continue;
+                    const ox = enemy.x, oy = enemy.y;
+                    enemy.x = nx; enemy.y = ny;
+                    const b = this.bestShotForEnemy(state, enemy);
+                    enemy.x = ox; enemy.y = oy;
+                    if (b && (!moveBest || b.score > moveBest.score)) {
+                      moveBest = { path: p.path, score: b.score };
+                    }
+                  }
+                }
+              }
+              if (moveBest) {
+                await this.moveAlongPath(state, enemy, moveBest.path, stepDelay);
+                UI.syncAll();
+                if (!enemy.alive || state.phase === "over") continue;
+                await this.delay(actDelay * 0.5);
+              }
+            }
+
+            // 4. Támadás: legfeljebb 2 lövés a leghatékonyabb testrészre
+            let fired = 0;
+            while (fired < 2 && enemy.alive && state.phase !== "over" && enemy.ammo > 0) {
+              best = this.bestShotForEnemy(state, enemy);
+              if (!best || best.info.effective < 12) break;
+              const apNeed = DATA.WEAPONS[enemy.weaponId].apFire;
+              if (enemy.ap < apNeed) break;
+
+              const extraAim = (enemy.ap >= apNeed + 2 && best.info.cth < 70) ? 1 : 0;
+              ENGINE.applyAction(state, {
+                type: "SHOOT",
+                unitId: enemy.id,
+                targetId: best.target.id,
+                aimLevel: extraAim,
+                bodyPart: best.partId
+              });
+              fired++;
+              UI.syncAll();
+              await this.delay(actDelay);
+            }
+
+            // 5. Lövés után maradék AP-ból leguggol, ha fedezék mellett áll
+            if (enemy.alive && state.phase !== "over" && enemy.stance === "stand" && enemy.ap >= 2) {
+              const sides = RAYCAST_25D.tileCoverSides(state.map, enemy.x, enemy.y);
+              if (sides.length > 0) {
+                enemy.ap -= 2;
+                enemy.stance = "crouch";
+                AUDIO.step();
+                UI.syncAll();
+                await this.delay(actDelay * 0.4);
+              }
+            }
+          }
+        } catch (err) {
+          console.error("AI hiba:", err);
+          ENGINE.addLog(state, `AI hiba: ${err.message}`, "enemy");
+        } finally {
+          if (state.phase !== "over") {
+            state.turn++;
+            state.phase = "player";
+            ENGINE.startTeamTurn(state, "player");
+            const sel = ENGINE.getUnit(state, state.selectedUnitId);
+            if (!sel || !sel.alive) {
+              const first = state.units.find(u => u.team === "player" && u.alive);
+              if (first) state.selectedUnitId = first.id;
+            }
+            if (state.phase !== "over") {
+              ENGINE.addLog(state, `--- Kör ${state.turn}: A te köröd ---`, "sys");
+            }
+          }
+          state.busy = false;
+          UI.syncAll();
+        }
+      }
+    };
+
+    /* =====================================================================
+       10. RENDERER — Fő 2D térkép + Mini 2.5D oldalnézeti keresztmetszet
+       ===================================================================== */
+    const RENDERER = {
+      canvas: null,
+      ctx: null,
+      csCanvas: null,
+      csCtx: null,
+      size: 512,
+      tileSize: 32,
+      overlays: { los: false, cover: true, fow: false },
+      hoverTile: null,
+      hoverPath: null,
+      hoverTarget: null,
+      hoverShot: null,
+      tracers: [],
+      floaters: [],
+      sparks: [],
+      muzzles: [],
+      flashes: [],
+
+      init(canvas, csCanvas) {
+        this.canvas = canvas;
+        this.ctx = canvas.getContext("2d");
+        this.csCanvas = csCanvas;
+        this.csCtx = csCanvas.getContext("2d");
+        this.resize();
+      },
+
+      resize() {
+        const wrap = document.getElementById("boardWrap");
+        if (!wrap || !this.canvas || !this.ctx) return;
+        const rect = wrap.getBoundingClientRect();
+        const availW = Math.max(256, rect.width - 16);
+        const availH = Math.max(256, rect.height - 46);
+        const raw = Math.min(availW, availH);
+        const snapped = Math.max(256, Math.floor(raw / DATA.GRID_SIZE) * DATA.GRID_SIZE);
+        this.size = snapped;
+        this.tileSize = snapped / DATA.GRID_SIZE;
+
+        const dpr = window.devicePixelRatio || 1;
+        this.canvas.width = Math.round(snapped * dpr);
+        this.canvas.height = Math.round(snapped * dpr);
+        this.canvas.style.width = `${snapped}px`;
+        this.canvas.style.height = `${snapped}px`;
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      },
+
+      screenToTile(clientX, clientY) {
+        if (!this.canvas) return null;
+        const rect = this.canvas.getBoundingClientRect();
+        const x = Math.floor((clientX - rect.left) / this.tileSize);
+        const y = Math.floor((clientY - rect.top) / this.tileSize);
+        return RAYCAST_25D.inBounds(x, y) ? { x, y } : null;
+      },
+
+      addFloatingText(x, y, text, color) {
+        this.floaters.push({ x, y, text, color, start: performance.now(), dur: 950 });
+      },
+
+      addTracer(x0, y0, x1, y1, kind) {
+        this.tracers.push({ x0, y0, x1, y1, kind, start: performance.now(), dur: 220 });
+      },
+
+      addMuzzleFlash(x, y, dir) {
+        this.muzzles.push({ x, y, dir, start: performance.now(), dur: 90 });
+      },
+
+      addDustSparks(x, y) {
+        const now = performance.now();
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI * 2 * i) / 8 + 0.2;
+          const sp = 28 + (i % 3) * 14;
+          this.sparks.push({
+            x: x + 0.5, y: y + 0.5,
+            vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+            color: i % 2 === 0 ? "#ffd97d" : "#c8b08a",
+            start: now, dur: 420
+          });
+        }
+      },
+
+      triggerFlash(unitId) {
+        this.flashes.push({ unitId, start: performance.now(), dur: 150 });
+      },
+
+      drawShield(ctx, x, y, color) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.beginPath();
+        ctx.moveTo(0, -5.5);
+        ctx.lineTo(5, -3);
+        ctx.lineTo(4, 2.5);
+        ctx.lineTo(0, 6);
+        ctx.lineTo(-4, 2.5);
+        ctx.lineTo(-5, -3);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = "#0c1016";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.restore();
+      },
+
+      // Mini 2.5D oldalnézeti keresztmetszet kirajzolása
+      renderCrossSection(shooter, target, shotInfo) {
+        const ctx = this.csCtx;
+        if (!ctx || !this.csCanvas) return;
+        const w = this.csCanvas.width;
+        const h = this.csCanvas.height;
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = "#090d12";
+        ctx.fillRect(0, 0, w, h);
+
+        const padX = 28;
+        const groundY = h - 14;
+        const maxH = 2.7;
+        const zToY = (z) => groundY - (z / maxH) * (groundY - 10);
+
+        // Talajvonal és 1.0m referencia
+        ctx.strokeStyle = "#26303d";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(8, groundY);
+        ctx.lineTo(w - 8, groundY);
+        ctx.stroke();
+
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = "rgba(227,179,65,0.22)";
+        ctx.beginPath();
+        ctx.moveTo(8, zToY(1.0));
+        ctx.lineTo(w - 8, zToY(1.0));
+        ctx.stroke();
+        ctx.restore();
+
+        if (!shooter || !target || !shotInfo) {
+          ctx.fillStyle = "#6e7681";
+          ctx.font = "10.5px monospace";
+          ctx.textAlign = "center";
+          ctx.fillText("2.5D oldalnézet — vigye az egeret ellenségre", w / 2, h / 2 + 2);
+          return;
+        }
+
+        const spanX = w - padX * 2;
+        const shSt = DATA.STANCES[shooter.stance];
+        const tgSt = DATA.STANCES[target.stance];
+
+        // Köztes akadályok kirajzolása valós távolság- és magasságarányban
+        for (const obs of shotInfo.ray.obstacles) {
+          const x1 = padX + obs.tMin * spanX;
+          const x2 = Math.max(x1 + 8, padX + obs.tMax * spanX);
+          const topY = zToY(obs.height);
+
+          if (obs.tid === DATA.TILE.WALL) {
+            ctx.fillStyle = obs.status === "blocked" ? "rgba(248,81,73,0.45)" : "rgba(88,166,255,0.38)";
+            ctx.strokeStyle = obs.status === "blocked" ? "#f85149" : "#58a6ff";
+          } else {
+            ctx.fillStyle = obs.status === "blocked"
+              ? "rgba(248,81,73,0.42)"
+              : (obs.status === "graze" ? "rgba(227,179,65,0.45)" : "rgba(155,126,72,0.42)");
+            ctx.strokeStyle = obs.status === "blocked" ? "#f85149" : "#e3b341";
+          }
+          ctx.fillRect(x1, topY, x2 - x1, groundY - topY);
+          ctx.lineWidth = 1.3;
+          ctx.strokeRect(x1, topY, x2 - x1, groundY - topY);
+        }
+
+        // Lövő sziluett (bal oldal)
+        const shTopY = zToY(shSt.headZ);
+        ctx.fillStyle = "#238636";
+        ctx.fillRect(padX - 6, shTopY, 12, groundY - shTopY);
+        ctx.fillStyle = "#7ee787";
+        ctx.font = "bold 9px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(shSt.short, padX, groundY + 10);
+
+        // Célpont sziluett (jobb oldal) + Fej/Törzs/Láb pontok
+        const tgX = w - padX;
+        const tgTopY = zToY(tgSt.headZ);
+        ctx.fillStyle = "#9e2a2b";
+        ctx.fillRect(tgX - 6, tgTopY, 12, groundY - tgTopY);
+        ctx.fillStyle = "#ffa198";
+        ctx.fillText(tgSt.short, tgX, groundY + 10);
+
+        for (const pKey of ["head", "torso", "legs"]) {
+          const py = zToY(tgSt[DATA.BODY_PARTS[pKey].zKey]);
+          const isCur = shotInfo.part.id === pKey;
+          ctx.fillStyle = isCur ? "#ffd97d" : "#8b949e";
+          ctx.beginPath();
+          ctx.arc(tgX, py, isCur ? 3.3 : 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 2.5D sugár a lövő fegyverétől a célzott testrészhez
+        const startY = zToY(shSt.firingZ);
+        const endY = zToY(tgSt[shotInfo.part.zKey]);
+        ctx.save();
+        ctx.lineWidth = 2;
+        if (shotInfo.blocked) {
+          ctx.strokeStyle = "#f85149";
+          ctx.setLineDash([4, 3]);
+        } else if (shotInfo.ctgt < 100) {
+          ctx.strokeStyle = "#e3b341";
+          ctx.setLineDash([5, 3]);
+        } else {
+          ctx.strokeStyle = "#56d364";
+        }
+        ctx.beginPath();
+        ctx.moveTo(padX, startY);
+        ctx.lineTo(tgX, endY);
+        ctx.stroke();
+        ctx.restore();
+
+        // Távolság felirat
+        ctx.fillStyle = "#8b949e";
+        ctx.font = "9px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`${shotInfo.dist.toFixed(1)} mező | CTGT ${shotInfo.ctgt}%`, w / 2, 10);
+      },
+
+      render(state) {
+        if (!this.ctx || !state) return;
+        const ctx = this.ctx;
+        const ts = this.tileSize;
+        const now = performance.now();
+        const sel = ENGINE.getUnit(state, state.selectedUnitId);
+
+        ctx.fillStyle = "#0e141c";
+        ctx.fillRect(0, 0, this.size, this.size);
+
+        // 1. Csempék, LOS overlay, fedezék-élek
+        for (let y = 0; y < DATA.GRID_SIZE; y++) {
+          for (let x = 0; x < DATA.GRID_SIZE; x++) {
+            const px = x * ts;
+            const py = y * ts;
+            const tid = state.map[y][x];
+
+            if (tid === DATA.TILE.OPEN) {
+              ctx.fillStyle = (x + y) % 2 === 0 ? "#121922" : "#141c26";
+              ctx.fillRect(px, py, ts, ts);
+            } else if (tid === DATA.TILE.LOW_COVER) {
+              ctx.fillStyle = "#121922";
+              ctx.fillRect(px, py, ts, ts);
+              const pad = Math.max(3, ts * 0.13);
+              ctx.fillStyle = "#7c6338";
+              ctx.fillRect(px + pad, py + pad, ts - pad * 2, ts - pad * 2);
+              ctx.fillStyle = "#9b7e48";
+              ctx.fillRect(px + pad + 2, py + pad + 2, ts - pad * 2 - 4, ts - pad * 2 - 4);
+              ctx.strokeStyle = "#e3b341";
+              ctx.lineWidth = 1.1;
+              ctx.strokeRect(px + pad + 0.5, py + pad + 0.5, ts - pad * 2 - 1, ts - pad * 2 - 1);
+            } else if (tid === DATA.TILE.WALL) {
+              ctx.fillStyle = "#1a222d";
+              ctx.fillRect(px, py, ts, ts);
+              const pad = 2;
+              ctx.fillStyle = "#394454";
+              ctx.fillRect(px + pad, py + pad, ts - pad * 2, ts - pad * 2);
+              ctx.fillStyle = "#4a586d";
+              ctx.fillRect(px + pad + 2, py + pad + 2, ts - pad * 2 - 4, ts - pad * 2 - 4);
+              ctx.strokeStyle = "#58a6ff";
+              ctx.lineWidth = 1;
+              ctx.strokeRect(px + pad + 0.5, py + pad + 0.5, ts - pad * 2 - 1, ts - pad * 2 - 1);
+            }
+
+            ctx.strokeStyle = "rgba(255,255,255,0.04)";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(px + 0.5, py + 0.5, ts - 1, ts - 1);
+
+            if (this.overlays.los && sel && sel.alive && tid !== DATA.TILE.WALL) {
+              const vis = RAYCAST_25D.canSeeTile(state.map, sel, x, y);
+              if (!vis) {
+                ctx.fillStyle = "rgba(4, 7, 11, 0.56)";
+                ctx.fillRect(px, py, ts, ts);
+              } else if (tid === DATA.TILE.OPEN) {
+                ctx.fillStyle = "rgba(86, 211, 100, 0.06)";
+                ctx.fillRect(px, py, ts, ts);
+              }
+            }
+
+            if (this.overlays.cover && tid === DATA.TILE.OPEN) {
+              const sides = RAYCAST_25D.tileCoverSides(state.map, x, y);
+              for (const s of sides) {
+                ctx.strokeStyle = s.type === "WALL" ? "rgba(88, 166, 255, 0.72)" : "rgba(227, 179, 65, 0.78)";
+                ctx.lineWidth = 2.3;
+                ctx.beginPath();
+                const m = 4;
+                if (s.side === "N") { ctx.moveTo(px + m, py + 2); ctx.lineTo(px + ts - m, py + 2); }
+                if (s.side === "S") { ctx.moveTo(px + m, py + ts - 2); ctx.lineTo(px + ts - m, py + ts - 2); }
+                if (s.side === "W") { ctx.moveTo(px + 2, py + m); ctx.lineTo(px + 2, py + ts - m); }
+                if (s.side === "E") { ctx.moveTo(px + ts - 2, py + m); ctx.lineTo(px + ts - 2, py + ts - m); }
+                ctx.stroke();
+              }
+            }
+          }
+        }
+
+        // Hover csempe
+        if (this.hoverTile && state.phase === "player") {
+          ctx.strokeStyle = "rgba(230,237,243,0.32)";
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(this.hoverTile.x * ts + 1, this.hoverTile.y * ts + 1, ts - 2, ts - 2);
+        }
+
+        // 2. Útvonal-előnézet és 2.5D lövésvonal
+        if (sel && sel.alive && state.phase === "player") {
+          if (this.hoverPath && this.hoverPath.path.length > 0) {
+            const ok = this.hoverPath.cost <= sel.ap;
+            ctx.save();
+            ctx.strokeStyle = ok ? "rgba(86,211,100,0.85)" : "rgba(248,81,73,0.75)";
+            ctx.lineWidth = 2.3;
+            ctx.beginPath();
+            ctx.moveTo((sel.x + 0.5) * ts, (sel.y + 0.5) * ts);
+            for (const st of this.hoverPath.path) ctx.lineTo((st.x + 0.5) * ts, (st.y + 0.5) * ts);
+            ctx.stroke();
+            for (const st of this.hoverPath.path) {
+              ctx.fillStyle = ok ? "#56d364" : "#f85149";
+              ctx.beginPath();
+              ctx.arc((st.x + 0.5) * ts, (st.y + 0.5) * ts, 3, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+
+          if (this.hoverShot && this.hoverTarget) {
+            const info = this.hoverShot;
+            ctx.save();
+            ctx.lineWidth = 2.3;
+            if (info.blocked) {
+              ctx.strokeStyle = "rgba(248, 81, 73, 0.92)";
+              ctx.setLineDash([4, 4]);
+            } else if (info.ctgt < 100) {
+              ctx.strokeStyle = "rgba(227, 179, 65, 0.92)";
+              ctx.setLineDash([6, 4]);
+            } else {
+              ctx.strokeStyle = "rgba(86, 211, 100, 0.92)";
+            }
+            ctx.beginPath();
+            ctx.moveTo((sel.x + 0.5) * ts, (sel.y + 0.5) * ts);
+            ctx.lineTo((this.hoverTarget.x + 0.5) * ts, (this.hoverTarget.y + 0.5) * ts);
+            ctx.stroke();
+            ctx.restore();
+
+            // Blokkoló vagy súroló fedezék kiemelése
+            if (info.ray.blockTile) {
+              const bt = info.ray.blockTile;
+              ctx.fillStyle = "rgba(248, 81, 73, 0.34)";
+              ctx.fillRect(bt.x * ts + 2, bt.y * ts + 2, ts - 4, ts - 4);
+              ctx.strokeStyle = "#f85149";
+              ctx.lineWidth = 2;
+              ctx.strokeRect(bt.x * ts + 2, bt.y * ts + 2, ts - 4, ts - 4);
+            }
+            for (const gc of info.ray.grazedCovers) {
+              ctx.strokeStyle = "#ffd97d";
+              ctx.lineWidth = 2;
+              ctx.strokeRect(gc.x * ts + 2, gc.y * ts + 2, ts - 4, ts - 4);
+            }
+          }
+        }
+
+        // 3. Egységek
+        const playerUnits = state.units.filter(u => u.team === "player" && u.alive);
+        for (const u of state.units) {
+          if (!u.alive) continue;
+          u.renderX += (u.x - u.renderX) * 0.35;
+          u.renderY += (u.y - u.renderY) * 0.35;
+          if (Math.abs(u.x - u.renderX) < 0.01) u.renderX = u.x;
+          if (Math.abs(u.y - u.renderY) < 0.01) u.renderY = u.y;
+
+          const isPlayer = u.team === "player";
+          let alpha = 1.0;
+
+          if (!isPlayer) {
+            const selSees = sel && sel.alive && RAYCAST_25D.canSeeUnit(state.map, sel, u);
+            const teamSees = playerUnits.some(p => RAYCAST_25D.canSeeUnit(state.map, p, u));
+            if (this.overlays.fow && !teamSees) continue;
+            if (!selSees) alpha = 0.55;
+          }
+
+          ctx.save();
+          ctx.globalAlpha = alpha;
+
+          const cx = (u.renderX + 0.5) * ts;
+          const cy = (u.renderY + 0.5) * ts;
+          const r = ts * 0.34;
+          const isSelected = isPlayer && u.id === state.selectedUnitId;
+          const isFlashing = this.flashes.some(f => f.unitId === u.id && now - f.start < f.dur);
+
+          if (isSelected) {
+            ctx.strokeStyle = "#e3b341";
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r + 4.5, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          if (u.overwatch) {
+            ctx.save();
+            ctx.strokeStyle = "#58a6ff";
+            ctx.lineWidth = 2;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.arc(cx, cy, r + 7, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Kör
+          ctx.fillStyle = isFlashing ? "#ffffff" : (isPlayer ? "#238636" : "#b62324");
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = isPlayer ? "#7ee787" : "#ffa198";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // Iránypötty
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(cx + Math.cos(u.dir) * (r + 1), cy + Math.sin(u.dir) * (r + 1), 2.3, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Testhelyzet betűjele
+          ctx.fillStyle = isFlashing ? "#0c1016" : "#ffffff";
+          ctx.font = `bold ${Math.max(10, Math.round(ts * 0.34))}px sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(DATA.STANCES[u.stance].short, cx, cy + 0.5);
+
+          // HP sáv felül
+          const bw = ts * 0.72;
+          const bx = cx - bw / 2;
+          const by = cy - r - 8;
+          ctx.fillStyle = "#0c1016";
+          ctx.fillRect(bx - 1, by - 1, bw + 2, 5);
+          ctx.fillStyle = (u.hp / u.maxHp) > 0.35 ? "#56d364" : "#f85149";
+          ctx.fillRect(bx, by, bw * Math.max(0, u.hp / u.maxHp), 3.5);
+
+          // AP csík alul (saját egységeken)
+          if (isPlayer) {
+            const aby = cy + r + 3;
+            ctx.fillStyle = "#0c1016";
+            ctx.fillRect(bx - 1, aby - 1, bw + 2, 4);
+            ctx.fillStyle = "#e3b341";
+            ctx.fillRect(bx, aby, bw * Math.max(0, u.ap / u.maxAp), 2.5);
+          }
+
+          // Fedezék-pajzs az ellenségen (kijelölt zsoldos nézőpontjából)
+          if (!isPlayer && sel && sel.alive) {
+            const tShot = COMBAT.evaluateShot(state, sel, u, { bodyPart: state.bodyPart });
+            if (tShot.ctgt === 0) this.drawShield(ctx, cx + r + 3, cy - r + 2, "#58a6ff");
+            else if (tShot.ctgt < 100) this.drawShield(ctx, cx + r + 3, cy - r + 2, "#e3b341");
+          }
+
+          // Státusz pöttyök (elnyomva / vérzik)
+          if (u.suppression > 0) {
+            ctx.fillStyle = "#f0883e";
+            ctx.beginPath();
+            ctx.arc(cx - r - 3, cy - r + 2, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (u.bleeding > 0) {
+            ctx.fillStyle = "#f85149";
+            ctx.beginPath();
+            ctx.arc(cx - r - 3, cy + r - 2, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.restore();
+        }
+
+        // 4. Torkolattűz, tracerek, szikrák, lebegő feliratok
+        this.muzzles = this.muzzles.filter(m => now - m.start < m.dur);
+        for (const m of this.muzzles) {
+          ctx.fillStyle = "rgba(255, 224, 120, 0.92)";
+          ctx.beginPath();
+          ctx.arc((m.x + 0.5) * ts + Math.cos(m.dir) * ts * 0.4, (m.y + 0.5) * ts + Math.sin(m.dir) * ts * 0.4, ts * 0.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        this.tracers = this.tracers.filter(tr => now - tr.start < tr.dur);
+        for (const tr of this.tracers) {
+          const a = 1 - (now - tr.start) / tr.dur;
+          ctx.strokeStyle = tr.kind === "cover"
+            ? `rgba(255,210,80,${a})`
+            : (tr.kind === "hit" ? `rgba(255,110,90,${a})` : `rgba(160,180,200,${a})`);
+          ctx.lineWidth = tr.kind === "cover" ? 2.5 : 2;
+          ctx.beginPath();
+          ctx.moveTo((tr.x0 + 0.5) * ts, (tr.y0 + 0.5) * ts);
+          ctx.lineTo((tr.x1 + 0.5) * ts, (tr.y1 + 0.5) * ts);
+          ctx.stroke();
+        }
+
+        this.sparks = this.sparks.filter(sp => now - sp.start < sp.dur);
+        for (const sp of this.sparks) {
+          const dt = (now - sp.start) / 1000;
+          const a = 1 - (now - sp.start) / sp.dur;
+          ctx.globalAlpha = a;
+          ctx.fillStyle = sp.color;
+          ctx.beginPath();
+          ctx.arc(sp.x * ts + sp.vx * dt, sp.y * ts + sp.vy * dt, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+
+        this.floaters = this.floaters.filter(fl => now - fl.start < fl.dur);
+        for (const fl of this.floaters) {
+          const p = (now - fl.start) / fl.dur;
+          const fx = (fl.x + 0.5) * ts;
+          const fy = (fl.y + 0.15) * ts - p * 26;
+          ctx.globalAlpha = 1 - p;
+          ctx.font = "bold 11px monospace";
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#000";
+          ctx.fillText(fl.text, fx + 1, fy + 1);
+          ctx.fillStyle = fl.color;
+          ctx.fillText(fl.text, fx, fy);
+          ctx.globalAlpha = 1;
+        }
+
+        this.flashes = this.flashes.filter(f => now - f.start < f.dur);
+      }
+    };
+
+    /* =====================================================================
+       11. UI — Eseménykezelés, 2.5D elemző, billentyűparancsok
+       ===================================================================== */
+    const UI = {
+      state: null,
+      fastAi: false,
+
+      init() {
+        RENDERER.init(
+          document.getElementById("gameCanvas"),
+          document.getElementById("crossSectionCanvas")
+        );
+        this.runAndShowSelfTests();
+        this.bindEvents();
+        this.startNewBattle(document.getElementById("seedInput").value || "JA2-1999");
+        this.loop();
+      },
+
+      runAndShowSelfTests() {
+        const res = SELF_TEST.runAll();
+        const badge = document.getElementById("selfTestBadge");
+        const details = document.getElementById("selfTestDetails");
+        badge.textContent = `Önteszt: ${res.passed}/${res.total} ${res.allPass ? "PASS" : "FAIL"}`;
+        badge.className = `selftest-badge ${res.allPass ? "pass" : "fail"}`;
+        details.innerHTML = res.tests.map(t =>
+          `<div class="${t.pass ? "st-pass" : "st-fail"}">${t.pass ? "✔" : "✖"} ${t.name}: ${t.detail}</div>`
+        ).join("");
+      },
+
+      startNewBattle(seedStr) {
+        this.state = ENGINE.createInitialState(seedStr);
+        document.getElementById("seedInput").value = PRNG.seedStr;
+        document.getElementById("endModal").classList.remove("open");
+        ENGINE.addLog(this.state, `Csata elindítva (Seed: ${PRNG.seedStr}). Vidd az egeret ellenségre a 2.5D profilhoz!`, "sys");
+        RENDERER.hoverPath = null;
+        RENDERER.hoverTarget = null;
+        RENDERER.hoverShot = null;
+        this.updateAnalyzer(null);
+        this.syncAll();
+      },
+
+      loop() {
+        RENDERER.render(this.state);
+        requestAnimationFrame(() => this.loop());
+      },
+
+      toggleLos() {
+        RENDERER.overlays.los = !RENDERER.overlays.los;
+        document.getElementById("btnToggleLos").classList.toggle("active", RENDERER.overlays.los);
+        document.getElementById("btnSideLos").classList.toggle("active", RENDERER.overlays.los);
+      },
+
+      bindEvents() {
+        const unlockAudio = () => AUDIO.unlock();
+        window.addEventListener("pointerdown", unlockAudio, { once: true });
+        window.addEventListener("keydown", unlockAudio, { once: true });
+        window.addEventListener("resize", () => RENDERER.resize());
+
+        const canvas = document.getElementById("gameCanvas");
+        canvas.addEventListener("mousemove", e => this.onCanvasMove(e));
+        canvas.addEventListener("mouseleave", () => {
+          RENDERER.hoverTile = null;
+          RENDERER.hoverPath = null;
+          RENDERER.hoverTarget = null;
+          RENDERER.hoverShot = null;
+          document.getElementById("cursorTooltip").style.display = "none";
+          this.updateAnalyzer(null);
+        });
+        canvas.addEventListener("click", e => this.onCanvasClick(e));
+        canvas.addEventListener("wheel", e => {
+          if (this.state.phase !== "player") return;
+          e.preventDefault();
+          this.state.aimLevel = Math.max(0, Math.min(4, this.state.aimLevel + (e.deltaY < 0 ? 1 : -1)));
+          this.syncControls();
+          this.onCanvasMove(e);
+        }, { passive: false });
+
+        document.getElementById("btnToggleLos").addEventListener("click", () => this.toggleLos());
+        document.getElementById("btnSideLos").addEventListener("click", () => this.toggleLos());
+        document.getElementById("btnToggleCover").addEventListener("click", e => {
+          RENDERER.overlays.cover = !RENDERER.overlays.cover;
+          e.currentTarget.classList.toggle("active", RENDERER.overlays.cover);
+        });
+        document.getElementById("btnToggleFow").addEventListener("click", e => {
+          RENDERER.overlays.fow = !RENDERER.overlays.fow;
+          e.currentTarget.textContent = RENDERER.overlays.fow ? "Fog of War: BE" : "Fog of War: KI";
+          e.currentTarget.classList.toggle("active", RENDERER.overlays.fow);
+        });
+        document.getElementById("btnToggleFastAi").addEventListener("click", e => {
+          this.fastAi = !this.fastAi;
+          e.currentTarget.classList.toggle("active", this.fastAi);
+        });
+        document.getElementById("btnToggleSound").addEventListener("click", e => {
+          AUDIO.enabled = !AUDIO.enabled;
+          e.currentTarget.textContent = AUDIO.enabled ? "Hang: BE" : "Hang: KI";
+          e.currentTarget.classList.toggle("active-green", AUDIO.enabled);
+        });
+        document.getElementById("btnNewBattle").addEventListener("click", () => {
+          this.startNewBattle(document.getElementById("seedInput").value || "JA2-1999");
+        });
+        document.getElementById("btnEndTurn").addEventListener("click", () => this.endPlayerTurn());
+
+        document.getElementById("btnStanceStand").addEventListener("click", () => this.setStance("stand"));
+        document.getElementById("btnStanceCrouch").addEventListener("click", () => this.setStance("crouch"));
+        document.getElementById("btnStanceProne").addEventListener("click", () => this.setStance("prone"));
+
+        [0, 1, 2, 3, 4].forEach(n => {
+          document.getElementById(`btnAim${n}`).addEventListener("click", () => {
+            this.state.aimLevel = n;
+            this.syncControls();
+            this.refreshHoverShot();
+          });
+        });
+
+        document.querySelectorAll(".part-card").forEach(card => {
+          card.addEventListener("click", () => {
+            this.state.bodyPart = card.getAttribute("data-part");
+            this.syncControls();
+            this.refreshHoverShot();
+          });
+        });
+
+        document.getElementById("btnReload").addEventListener("click", () => {
+          ENGINE.applyAction(this.state, { type: "RELOAD", unitId: this.state.selectedUnitId });
+          this.syncAll();
+        });
+        document.getElementById("btnHeal").addEventListener("click", () => {
+          ENGINE.applyAction(this.state, { type: "HEAL", unitId: this.state.selectedUnitId });
+          this.syncAll();
+        });
+        document.getElementById("btnOverwatch").addEventListener("click", () => {
+          ENGINE.applyAction(this.state, { type: "OVERWATCH", unitId: this.state.selectedUnitId });
+          this.syncAll();
+        });
+
+        document.getElementById("selfTestBadge").addEventListener("click", () => {
+          document.getElementById("selfTestDetails").classList.toggle("open");
+        });
+        document.getElementById("btnToggleDebug").addEventListener("click", e => {
+          const body = document.getElementById("debugBody");
+          const hidden = body.style.display === "none";
+          body.style.display = hidden ? "block" : "none";
+          e.currentTarget.textContent = hidden ? "Elrejt" : "Mutat";
+        });
+        document.getElementById("btnApplySeed").addEventListener("click", () => {
+          this.startNewBattle(document.getElementById("seedInput").value);
+        });
+        document.getElementById("btnCheatHeal").addEventListener("click", () => {
+          ENGINE.applyAction(this.state, { type: "CHEAT_HEAL" });
+          this.syncAll();
+        });
+
+        document.getElementById("btnModalSameSeed").addEventListener("click", () => this.startNewBattle(PRNG.seedStr));
+        document.getElementById("btnModalNew").addEventListener("click", () => this.startNewBattle("JA2-" + Math.floor(Date.now() % 100000)));
+
+        window.addEventListener("keydown", e => {
+          const tag = e.target.tagName;
+          if (tag === "INPUT" || tag === "TEXTAREA") return;
+          const k = e.key.toLowerCase();
+          if (e.code === "Space") { e.preventDefault(); this.endPlayerTurn(); }
+          else if (e.code === "Tab") { e.preventDefault(); this.cycleUnit(); }
+          else if (k === "1") this.setStance("stand");
+          else if (k === "2") this.setStance("crouch");
+          else if (k === "3") this.setStance("prone");
+          else if (k === "q") { this.state.bodyPart = "head"; this.syncControls(); this.refreshHoverShot(); }
+          else if (k === "w") { this.state.bodyPart = "torso"; this.syncControls(); this.refreshHoverShot(); }
+          else if (k === "e") { this.state.bodyPart = "legs"; this.syncControls(); this.refreshHoverShot(); }
+          else if (e.key === "+" || e.key === "=") { this.state.aimLevel = Math.min(4, this.state.aimLevel + 1); this.syncControls(); this.refreshHoverShot(); }
+          else if (e.key === "-") { this.state.aimLevel = Math.max(0, this.state.aimLevel - 1); this.syncControls(); this.refreshHoverShot(); }
+          else if (k === "r") { ENGINE.applyAction(this.state, { type: "RELOAD", unitId: this.state.selectedUnitId }); this.syncAll(); }
+          else if (k === "h") { ENGINE.applyAction(this.state, { type: "HEAL", unitId: this.state.selectedUnitId }); this.syncAll(); }
+          else if (k === "o") { ENGINE.applyAction(this.state, { type: "OVERWATCH", unitId: this.state.selectedUnitId }); this.syncAll(); }
+        });
+      },
+
+      setStance(stance) {
+        ENGINE.applyAction(this.state, { type: "SET_STANCE", unitId: this.state.selectedUnitId, stance });
+        this.syncAll();
+        this.refreshHoverShot();
+      },
+
+      cycleUnit() {
+        const alive = this.state.units.filter(u => u.team === "player" && u.alive);
+        if (!alive.length) return;
+        const idx = alive.findIndex(u => u.id === this.state.selectedUnitId);
+        this.state.selectedUnitId = alive[(idx + 1) % alive.length].id;
+        this.syncAll();
+        this.refreshHoverShot();
+      },
+
+      endPlayerTurn() {
+        if (this.state.phase !== "player" || this.state.busy) return;
+        ENGINE.addLog(this.state, "--- Ellenfél köre ---", "sys");
+        AI.runEnemyTurn(this.state, this.fastAi);
+      },
+
+      refreshHoverShot() {
+        if (!RENDERER.hoverTarget || !RENDERER.hoverTarget.alive) return;
+        const sel = ENGINE.getUnit(this.state, this.state.selectedUnitId);
+        if (!sel || !sel.alive) return;
+        const all = COMBAT.evaluateAllParts(this.state, sel, RENDERER.hoverTarget, this.state.aimLevel);
+        RENDERER.hoverShot = all[this.state.bodyPart];
+        this.updateAnalyzer({ shooter: sel, target: RENDERER.hoverTarget, all, current: RENDERER.hoverShot });
+      },
+
+      onCanvasMove(e) {
+        const t = RENDERER.screenToTile(e.clientX, e.clientY);
+        RENDERER.hoverTile = t;
+        const tooltip = document.getElementById("cursorTooltip");
+        const wrap = document.getElementById("boardWrap").getBoundingClientRect();
+
+        if (!t || this.state.phase !== "player") {
+          RENDERER.hoverPath = null;
+          RENDERER.hoverTarget = null;
+          RENDERER.hoverShot = null;
+          tooltip.style.display = "none";
+          return;
+        }
+
+        const sel = ENGINE.getUnit(this.state, this.state.selectedUnitId);
+        if (!sel || !sel.alive) return;
+
+        const enemy = this.state.units.find(u => u.team === "enemy" && u.alive && u.x === t.x && u.y === t.y);
+        if (enemy) {
+          RENDERER.hoverPath = null;
+          RENDERER.hoverTarget = enemy;
+          const all = COMBAT.evaluateAllParts(this.state, sel, enemy, this.state.aimLevel);
+          const cur = all[this.state.bodyPart];
+          RENDERER.hoverShot = cur;
+          this.updateAnalyzer({ shooter: sel, target: enemy, all, current: cur });
+
+          tooltip.style.display = "block";
+          tooltip.style.left = `${e.clientX - wrap.left + 14}px`;
+          tooltip.style.top = `${e.clientY - wrap.top + 14}px`;
+          if (cur.blocked) {
+            tooltip.style.color = "#ffa198";
+            tooltip.textContent = `0% — ${cur.blockReason}`;
+          } else {
+            tooltip.style.color = cur.ctgt === 100 ? "#7ee787" : "#ffd97d";
+            tooltip.textContent = `${cur.effective}% (CTH ${cur.cth}% × CTGT ${cur.ctgt}%) | ${cur.apCost} AP`;
+          }
+          return;
+        }
+
+        RENDERER.hoverTarget = null;
+        RENDERER.hoverShot = null;
+        this.updateAnalyzer(null);
+
+        const pathObj = PATHFINDING.findPath(this.state, sel, t.x, t.y);
+        RENDERER.hoverPath = pathObj;
+        if (pathObj && pathObj.path.length > 0) {
+          tooltip.style.display = "block";
+          tooltip.style.left = `${e.clientX - wrap.left + 14}px`;
+          tooltip.style.top = `${e.clientY - wrap.top + 14}px`;
+          tooltip.style.color = pathObj.cost <= sel.ap ? "#7ee787" : "#ffa198";
+          tooltip.textContent = `${pathObj.cost} AP`;
+        } else {
+          tooltip.style.display = "none";
+        }
+      },
+
+      async onCanvasClick(e) {
+        if (this.state.phase !== "player" || this.state.busy) return;
+        const t = RENDERER.screenToTile(e.clientX, e.clientY);
+        if (!t) return;
+
+        const clickedPlayer = this.state.units.find(u => u.team === "player" && u.alive && u.x === t.x && u.y === t.y);
+        if (clickedPlayer) {
+          this.state.selectedUnitId = clickedPlayer.id;
+          this.syncAll();
+          return;
+        }
+
+        const sel = ENGINE.getUnit(this.state, this.state.selectedUnitId);
+        if (!sel || !sel.alive) return;
+
+        const clickedEnemy = this.state.units.find(u => u.team === "enemy" && u.alive && u.x === t.x && u.y === t.y);
+        if (clickedEnemy) {
+          ENGINE.applyAction(this.state, {
+            type: "SHOOT",
+            unitId: sel.id,
+            targetId: clickedEnemy.id,
+            aimLevel: this.state.aimLevel,
+            bodyPart: this.state.bodyPart
+          });
+          this.syncAll();
+          this.refreshHoverShot();
+          return;
+        }
+
+        const pathObj = PATHFINDING.findPath(this.state, sel, t.x, t.y);
+        if (pathObj && pathObj.path.length > 0 && pathObj.cost <= sel.ap) {
+          this.state.busy = true;
+          RENDERER.hoverPath = null;
+          for (const step of pathObj.path) {
+            sel.dir = Math.atan2(step.y - sel.y, step.x - sel.x);
+            sel.ap -= step.stepCost;
+            sel.x = step.x;
+            sel.y = step.y;
+            sel.tilesMoved++;
+            AUDIO.step();
+            this.syncSquad();
+            await AI.delay(80);
+          }
+          this.state.busy = false;
+          this.syncAll();
+        }
+      },
+
+      updateAnalyzer(data) {
+        const nameEl = document.getElementById("anTargetName");
+        const effEl = document.getElementById("anEffPct");
+        const subEl = document.getElementById("anSubText");
+        const listEl = document.getElementById("anBreakdownList");
+
+        if (!data) {
+          nameEl.textContent = "—";
+          effEl.textContent = "—";
+          effEl.className = "an-eff";
+          subEl.innerHTML = "Vidd az egeret egy ellenségre<br/>a 2.5D profilhoz";
+          document.getElementById("pcHeadVal").textContent = "—";
+          document.getElementById("pcTorsoVal").textContent = "—";
+          document.getElementById("pcLegsVal").textContent = "—";
+          listEl.innerHTML = `<div style="color:var(--muted);">A sárga blokkok (h=1.0) fölött állva/guggolva átlőhetsz, fekve viszont blokkolnak.</div>`;
+          RENDERER.renderCrossSection(null, null, null);
+          return;
+        }
+
+        const { shooter, target, all, current } = data;
+        nameEl.textContent = `${target.name} (${DATA.STANCES[target.stance].name})`;
+
+        document.getElementById("pcHeadVal").textContent = `${all.head.effective}%`;
+        document.getElementById("pcTorsoVal").textContent = `${all.torso.effective}%`;
+        document.getElementById("pcLegsVal").textContent = `${all.legs.effective}%`;
+
+        if (current.blocked) {
+          effEl.textContent = "BLOKKOLVA";
+          effEl.className = "an-eff blocked";
+          subEl.innerHTML = `CTH: ${current.cth}% × CTGT: <b>0%</b><br/>Költség: ${current.apCost} AP`;
+        } else {
+          effEl.textContent = `${current.effective}%`;
+          effEl.className = `an-eff ${current.effective >= 65 ? "high" : (current.effective <= 30 ? "low" : "")}`;
+          subEl.innerHTML = `CTH: ${current.cth}% × CTGT: <b>${current.ctgt}%</b><br/>Költség: ${current.apCost} AP`;
+        }
+
+        RENDERER.renderCrossSection(shooter, target, current);
+
+        let html = "";
+        if (current.blocked) {
+          html += `<div class="bd-msg">${current.blockReason}</div>`;
+        } else if (current.ctgt < 100) {
+          html += `<div class="bd-line cov"><span>2.5D Fedezék átjutás (CTGT)</span><span>${current.ctgt}%</span></div>`;
+        }
+        html += current.modifiers.map(m => {
+          const sign = m.value > 0 && m.kind !== "base" ? "+" : "";
+          return `<div class="bd-line ${m.kind}"><span>${m.label}</span><span>${sign}${m.value}%</span></div>`;
+        }).join("");
+        listEl.innerHTML = html;
+      },
+
+      syncControls() {
+        const sel = ENGINE.getUnit(this.state, this.state.selectedUnitId);
+        if (!sel) return;
+        const w = DATA.WEAPONS[sel.weaponId];
+
+        document.getElementById("selUnitTitle").textContent = `${sel.name} (${w.short})`;
+        document.getElementById("selUnitAp").textContent = `${sel.ap}/${sel.maxAp} AP`;
+        document.getElementById("stanceHint").textContent = DATA.STANCES[sel.stance].name;
+        document.getElementById("btnStanceStand").classList.toggle("active", sel.stance === "stand");
+        document.getElementById("btnStanceCrouch").classList.toggle("active", sel.stance === "crouch");
+        document.getElementById("btnStanceProne").classList.toggle("active", sel.stance === "prone");
+
+        document.getElementById("fireCostHint").textContent = `Lövés: ${COMBAT.getApCost(sel, this.state.aimLevel)} AP`;
+        [0, 1, 2, 3, 4].forEach(n => {
+          document.getElementById(`btnAim${n}`).classList.toggle("active", this.state.aimLevel === n);
+        });
+
+        document.querySelectorAll(".part-card").forEach(c => {
+          c.classList.toggle("active", c.getAttribute("data-part") === this.state.bodyPart);
+        });
+
+        document.getElementById("btnReload").disabled = sel.ap < 4 || sel.ammo === sel.maxAmmo;
+        document.getElementById("btnHeal").disabled = sel.ap < 4 || sel.bandages <= 0 || (sel.bleeding === 0 && sel.hp >= sel.maxHp);
+        const ow = document.getElementById("btnOverwatch");
+        ow.disabled = sel.ap < 4 && !sel.overwatch;
+        ow.classList.toggle("active-blue", sel.overwatch);
+      },
+
+      syncSquad() {
+        const bar = document.getElementById("squadBar");
+        bar.innerHTML = this.state.units.filter(u => u.team === "player").map(u => {
+          const w = DATA.WEAPONS[u.weaponId];
+          const hpPct = Math.max(0, Math.round((u.hp / u.maxHp) * 100));
+          const apPct = Math.max(0, Math.round((u.ap / u.maxAp) * 100));
+          return `
+            <div class="unit-card ${u.id === this.state.selectedUnitId ? "selected" : ""} ${!u.alive ? "dead" : ""}" data-uid="${u.id}">
+              <div class="uc-head">
+                <span class="uc-name">${u.name}</span>
+                <span class="uc-weapon">${w.short} | ${u.ammo}/${u.maxAmmo}</span>
+              </div>
+              <div class="uc-bars">
+                <div class="bar-wrap">
+                  <div class="bar-label"><span>HP</span><span>${u.hp}/${u.maxHp}</span></div>
+                  <div class="bar"><div class="bar-fill bar-hp ${hpPct <= 35 ? "low" : ""}" style="width:${hpPct}%"></div></div>
+                </div>
+                <div class="bar-wrap">
+                  <div class="bar-label"><span>AP</span><span>${u.ap}/${u.maxAp}</span></div>
+                  <div class="bar"><div class="bar-fill bar-ap" style="width:${apPct}%"></div></div>
+                </div>
+              </div>
+              <div class="uc-meta">
+                <span>Kötszer: ${u.bandages} | Célzás: ${u.marksmanship}</span>
+                <div class="pills">
+                  <span class="pill">${DATA.STANCES[u.stance].short}</span>
+                  ${u.bleeding > 0 ? `<span class="pill bleed">Vér×${u.bleeding}</span>` : ""}
+                  ${u.suppression > 0 ? `<span class="pill sup">Elny.</span>` : ""}
+                  ${u.overwatch ? `<span class="pill ow">Őrszem</span>` : ""}
+                </div>
+              </div>
+            </div>`;
+        }).join("");
+
+        bar.querySelectorAll(".unit-card").forEach(card => {
+          card.addEventListener("click", () => {
+            const u = ENGINE.getUnit(this.state, card.getAttribute("data-uid"));
+            if (u && u.alive) { this.state.selectedUnitId = u.id; this.syncAll(); }
+          });
+        });
+      },
+
+      syncAll() {
+        document.getElementById("turnBadge").textContent = `Kör: ${this.state.turn}`;
+        const pb = document.getElementById("phaseBadge");
+        if (this.state.phase === "player") { pb.textContent = "A te köröd"; pb.className = "badge player"; }
+        else if (this.state.phase === "enemy") { pb.textContent = "Ellenfél köre"; pb.className = "badge enemy"; }
+        else {
+          pb.textContent = this.state.winner === "player" ? "Győzelem!" : "Vereség!";
+          pb.className = `badge ${this.state.winner === "player" ? "player" : "enemy"}`;
+        }
+
+        document.getElementById("btnEndTurn").disabled = this.state.phase !== "player" || this.state.busy;
+        document.getElementById("rngCounter").textContent = `RNG #${PRNG.count}`;
+        document.getElementById("combatLog").innerHTML = this.state.logs.map(l =>
+          `<div class="log-entry ${l.cls}">${l.text}</div>`
+        ).join("");
+
+        this.syncSquad();
+        this.syncControls();
+
+        if (this.state.phase === "over") {
+          const acc = this.state.stats.playerShots > 0
+            ? Math.round((this.state.stats.playerHits / this.state.stats.playerShots) * 100)
+            : 0;
+          const title = document.getElementById("modalTitle");
+          title.textContent = this.state.winner === "player" ? "GYŐZELEM!" : "VERESÉG";
+          title.className = this.state.winner === "player" ? "win" : "lose";
+          document.getElementById("modalStats").innerHTML = `
+            <div>Körök száma: <b>${this.state.turn}</b></div>
+            <div>Játékos találati arány: <b>${acc}%</b> (${this.state.stats.playerHits}/${this.state.stats.playerShots})</div>
+            <div>Fedezék által elnyelt lövések: <b>${this.state.stats.coverAbsorbed}</b></div>
+            <div>RNG Seed: <b>${PRNG.seedStr}</b> (#${PRNG.count})</div>
+          `;
+          document.getElementById("endModal").classList.add("open");
+        }
+      }
+    };
+
+    window.onload = function () { UI.init(); };
+  </script>
+</body>
+</html>
