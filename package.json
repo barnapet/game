@@ -1,0 +1,9 @@
+{
+  "name": "ja2-tactical-proto",
+  "version": "0.0.7",
+  "description": "JA2-inspired 2.5D tactical combat engine (modular ES modules, zero dependencies)",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/engine.test.js"
+  }
+}

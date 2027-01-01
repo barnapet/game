@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>JA2 2.5D Taktikai Prototípus — v0.0.7</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --panel-2: #1a2434;
+      --border: #273549;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-size: 13px;
+      line-height: 1.4;
+      min-height: 100vh;
+    }
+
+    /* Globális diagnosztikai hibasáv — soha többé néma fekete képernyő */
+    #error-banner {
+      display: none;
+      background: #450a0a;
+      border-bottom: 2px solid var(--red);
+      color: #fecaca;
+      padding: 10px 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      z-index: 9999;
+      position: relative;
+    }
+    #error-banner.visible { display: block; }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.2px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.version { color: var(--accent); border-color: rgba(56, 189, 248, 0.4); }
+    .badge.pass { color: #86efac; border-color: rgba(34, 197, 94, 0.5); background: rgba(34, 197, 94, 0.12); cursor: pointer; }
+    .badge.fail { color: #fca5a5; border-color: rgba(239, 68, 68, 0.6); background: rgba(239, 68, 68, 0.15); cursor: pointer; }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: 10px;
+      padding: 10px;
+      max-width: 1460px;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 960px) {
+      .layout {
+        grid-template-columns: 1fr;
+        padding: 8px;
+      }
+    }
+
+    .stage-col {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .canvas-wrap {
+      position: relative;
+      background: #070a10;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      width: 100%;
+      aspect-ratio: 18 / 12;
+      touch-action: manipulation;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    .status-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .status-strip strong { color: var(--text); }
+
+    .squad-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .merc-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 8px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      text-align: left;
+      color: var(--text);
+    }
+    .merc-card:hover { border-color: var(--accent); }
+    .merc-card.active {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.12);
+    }
+    .merc-card.dead {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .merc-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .merc-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .mini-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      margin-top: 5px;
+    }
+    .bar-track {
+      height: 5px;
+      background: #0a0f18;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .bar-fill.hp { background: var(--green); height: 100%; }
+    .bar-fill.hp.low { background: var(--red); }
+    .bar-fill.ap { background: var(--accent); height: 100%; }
+
+    .side-col {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+    }
+
+    .panel-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+      margin: 0 0 7px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    #profile-canvas {
+      display: block;
+      width: 100%;
+      height: 118px;
+      background: #080c14;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    .analyzer-readout {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      min-height: 34px;
+    }
+    .analyzer-readout strong { color: var(--text); }
+
+    .btn-row {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+    .btn-row:last-child { margin-bottom: 0; }
+
+    .btn {
+      flex: 1 1 auto;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s;
+      text-align: center;
+      min-height: 34px;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--accent); background: #223046; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn.active {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--accent);
+      color: #e0f2fe;
+    }
+    .btn.warn.active, .btn.warn:hover:not(:disabled) {
+      border-color: var(--amber);
+    }
+    .btn.warn.active {
+      background: rgba(245, 158, 11, 0.22);
+      color: #fef3c7;
+    }
+    .btn.primary {
+      background: #0369a1;
+      border-color: #0284c7;
+      color: #f0f9ff;
+    }
+    .btn.primary:hover:not(:disabled) { background: #0284c7; }
+    .btn.danger {
+      background: rgba(239, 68, 68, 0.18);
+      border-color: rgba(239, 68, 68, 0.55);
+      color: #fecaca;
+    }
+
+    .aim-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+      background: #0d131f;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 8px;
+    }
+    .aim-row .btn {
+      flex: 0 0 32px;
+      padding: 4px;
+      min-height: 28px;
+    }
+
+    .log-list {
+      max-height: 150px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11.5px;
+    }
+    .log-item {
+      padding: 4px 6px;
+      border-radius: 4px;
+      background: #0d131f;
+      border-left: 2px solid var(--border);
+      color: var(--muted);
+    }
+    .log-item.combat { border-left-color: var(--red); color: #fecaca; }
+    .log-item.info { border-left-color: var(--accent); color: #cbd5e1; }
+
+    /* Önteszt és Győzelem Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 7, 12, 0.78);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      max-width: 620px;
+      width: 100%;
+      max-height: 85vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .modal-body {
+      padding: 10px 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .test-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: #0d131f;
+      border-left: 3px solid var(--green);
+      font-size: 12px;
+    }
+    .test-row.fail { border-left-color: var(--red); background: rgba(127, 29, 29, 0.25); }
+    .test-detail {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: #86efac;
+      white-space: nowrap;
+    }
+    .test-row.fail .test-detail { color: #fca5a5; }
+
+    .victory-banner {
+      display: none;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(34, 197, 94, 0.16);
+      border: 1px solid var(--green);
+      color: #dcfce7;
+      font-weight: 700;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .victory-banner.enemy {
+      background: rgba(239, 68, 68, 0.18);
+      border-color: var(--red);
+      color: #fee2e2;
+    }
+    .victory-banner.visible { display: flex; }
+  </style>
+
+  <!-- Korai hibaelkapó: bármilyen modul- vagy futásidejű hibát azonnal kiír a képernyőre -->
+  <script>
+    (function () {
+      function showBanner(msg) {
+        var el = document.getElementById('error-banner');
+        if (!el) return;
+        el.classList.add('visible');
+        el.textContent = (el.textContent ? el.textContent + '\n' : '') + msg;
+      }
+      window.__showFatalError = showBanner;
+      window.addEventListener('error', function (ev) {
+        showBanner('[HIBA] ' + ev.message + (ev.filename ? ' (' + ev.filename + ':' + ev.lineno + ')' : ''));
+      });
+      window.addEventListener('unhandledrejection', function (ev) {
+        showBanner('[ÍGÉRET HIBA] ' + (ev.reason && ev.reason.message ? ev.reason.message : String(ev.reason)));
+      });
+      window.addEventListener('DOMContentLoaded', function () {
+        if (window.location.protocol === 'file:') {
+          showBanner(
+            '[INFO] A fájl közvetlenül file:// címről lett megnyitva, ezért a böngésző blokkolhatja az ES modulokat.\n' +
+            'Indítsd el helyi szerverrel (python3 -m http.server 8000) vagy nyisd meg GitHub Pages-en!'
+          );
+        }
+      });
+    })();
+  </script>
+</head>
+<body>
+  <div id="error-banner" role="alert"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span>JA2 2.5D Taktikai Prototípus</span>
+      <span id="version-badge" class="badge version">v0.0.7</span>
+      <span id="turn-badge" class="badge">Kör: 1</span>
+    </div>
+    <div class="topbar-right">
+      <button id="btn-selftest-badge" class="badge pass" type="button" title="Automatikus önteszt részletei">Önteszt: ...</button>
+      <button id="btn-mute" class="btn" type="button" style="flex:0 0 auto;padding:4px 9px;min-height:26px;">Hang: BE</button>
+      <button id="btn-end-turn" class="btn primary" type="button" style="flex:0 0 auto;padding:4px 12px;min-height:26px;">Kör vége (Enter)</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage-col">
+      <div id="victory-banner" class="victory-banner">
+        <span id="victory-text">Győzelem!</span>
+        <button id="btn-victory-reset" class="btn" type="button" style="flex:0 0 auto;">Új csata</button>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="game-canvas"></canvas>
+      </div>
+
+      <div class="status-strip">
+        <span id="mode-indicator">Mód: <strong>Alap (Mozgás / Lövés)</strong></span>
+        <span id="hover-summary">Vidd az egeret vagy érints meg egy mezőt</span>
+      </div>
+
+      <div id="squad-bar" class="squad-bar"></div>
+    </section>
+
+    <aside class="side-col">
+      <!-- 2.5D Oldalnézeti keresztmetszet elemző -->
+      <div class="panel">
+        <div class="panel-title">
+          <span>2.5D Oldalnézeti Elemző</span>
+          <span id="profile-tag" style="color: var(--accent);">Készenlét</span>
+        </div>
+        <canvas id="profile-canvas" width="320" height="118"></canvas>
+        <div id="analyzer-readout" class="analyzer-readout">
+          Mutass rá egy célpontra vagy válassz gránátot a 2.5D röppálya megtekintéséhez.
+        </div>
+      </div>
+
+      <!-- Aktív zsoldos & fegyver/célzás -->
+      <div class="panel">
+        <div class="panel-title">
+          <span id="unit-panel-name">Aktív egység</span>
+          <span id="unit-panel-weapon" style="color: var(--text);">—</span>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-part-head" class="btn" type="button">Fej</button>
+          <button id="btn-part-torso" class="btn active" type="button">Törzs</button>
+          <button id="btn-part-legs" class="btn" type="button">Láb</button>
+        </div>
+
+        <div class="aim-row">
+          <span>Extra célzás AP: <strong id="aim-ap-val">0</strong> (+<span id="aim-bonus-val">0</span>%)</span>
+          <div style="display:flex;gap:4px;">
+            <button id="btn-aim-minus" class="btn" type="button">-</button>
+            <button id="btn-aim-plus" class="btn" type="button">+</button>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-fire-mode" class="btn warn" type="button">Mód: Egyes (B)</button>
+          <button id="btn-reload" class="btn" type="button">Újratölt (R)</button>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-stance-stand" class="btn" type="button">Állva</button>
+          <button id="btn-stance-crouch" class="btn" type="button">Guggolva</button>
+          <button id="btn-stance-prone" class="btn" type="button">Fekve</button>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-look" class="btn" type="button">Forgás (L)</button>
+          <button id="btn-overwatch" class="btn" type="button">Őrszem (O)</button>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-frag" class="btn warn" type="button">Repesz (G) [0]</button>
+          <button id="btn-smoke" class="btn" type="button">Füst (F) [0]</button>
+        </div>
+      </div>
+
+      <!-- Tesztelői Debug Panel -->
+      <div class="panel">
+        <div class="panel-title">
+          <span>Tesztelői Debug</span>
+          <span style="font-size:10px;color:var(--muted);">Moduláris motor</span>
+        </div>
+        <div class="btn-row">
+          <button id="btn-fow-toggle" class="btn" type="button">FoW: BE</button>
+          <button id="btn-vision-toggle" class="btn" type="button">Látókúp: Aktív</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-refill" class="btn" type="button">Feltölt (AP+HP)</button>
+          <button id="btn-reset" class="btn danger" type="button">Újraindít</button>
+        </div>
+      </div>
+
+      <!-- Harci Napló -->
+      <div class="panel">
+        <div class="panel-title"><span>Harci Napló</span></div>
+        <div id="combat-log" class="log-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Önteszt Modal -->
+  <div id="selftest-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <span id="selftest-modal-title">Automatikus Önteszt</span>
+        <button id="btn-close-selftest" class="btn" type="button" style="flex:0 0 auto;padding:4px 10px;min-height:26px;">Bezár</button>
+      </div>
+      <div id="selftest-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
