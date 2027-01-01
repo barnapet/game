@@ -114,6 +114,19 @@ export class TacticalAudio {
     this._tone(260, 310, 0.04, 'sine', 0.03, 0);
   }
 
+  playOverwatchSet() {
+    this._tone(440, 587, 0.06, 'triangle', 0.06, 0);
+    this._tone(587, 880, 0.09, 'triangle', 0.06, 0.065);
+  }
+
+  playInterrupt(isOverwatch = false) {
+    // Éles kétütemű taktikai riadójelzés a reakciólövés pillanatában
+    const f1 = isOverwatch ? 780 : 920;
+    const f2 = isOverwatch ? 1040 : 1240;
+    this._tone(f1, f1 * 0.92, 0.07, 'square', 0.08, 0);
+    this._tone(f2, f2 * 0.95, 0.11, 'square', 0.09, 0.075);
+  }
+
   playUiClick() {
     this._tone(520, 620, 0.03, 'sine', 0.03, 0);
   }

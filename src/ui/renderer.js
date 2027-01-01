@@ -4,9 +4,16 @@
 
 import { TILE, DIRS, COVER_Z, STANCES, GRENADES } from '../config.js';
 import { getUnitZ, raycast25D, calcShotStats } from '../engine/ballistics.js';
-import { canUnitSeeTile, getDirectionIndex, getTurnAPCost, computeSmokeSpread } from '../engine/visibility.js';
+import {
+  canUnitSeeTile,
+  getDirectionIndex,
+  getSectorDiff,
+  getTurnAPCost,
+  computeSmokeSpread,
+} from '../engine/visibility.js';
 import { simulateThrowTrajectory, computeBlastSpread, getThrowStartZ } from '../engine/grenades.js';
 import { getActiveUnit, getUnitAt, findPath, calcShotAPCost } from '../engine/game.js';
+import { getVisibleOverwatchThreats } from '../engine/interrupts.js';
 
 export class TacticalRenderer {
   constructor(mapCanvas, profileCanvas) {
@@ -96,6 +103,25 @@ export class TacticalRenderer {
           isSmoke: ev.kind === 'smoke',
           start: now,
           duration: 380,
+        });
+      } else if (ev.type === 'INTERRUPT') {
+        this.effects.push({
+          kind: 'interrupt_ring',
+          x: ev.watcherX + 0.5,
+          y: ev.watcherY + 0.5,
+          isOverwatch: Boolean(ev.isOverwatch),
+          start: now,
+          duration: 720,
+        });
+        this.effects.push({
+          kind: 'interrupt_banner',
+          x: ev.watcherX + 0.5,
+          y: ev.watcherY - 0.15,
+          text: ev.isOverwatch ? 'ŐRSZEM!' : 'MEGSZAKÍTÁS!',
+          sub: `${ev.watcherPts} vs ${ev.moverPts}`,
+          isOverwatch: Boolean(ev.isOverwatch),
+          start: now,
+          duration: 1250,
         });
       }
     }
@@ -195,6 +221,9 @@ export class TacticalRenderer {
       }
     }
 
+    // 3b. Borostyán Őrszem-látókúp (elülső 90°-os figyelési zóna: szektor <= 1)
+    this._renderOverwatchCones(ctx, state, uiState, rows, cols, ts);
+
     // 4. Füstfelhők (M18 füstmezők)
     if (state.smokeMap && state.smokeMap.size > 0) {
       for (const [key, info] of state.smokeMap.entries()) {
@@ -269,20 +298,72 @@ export class TacticalRenderer {
     this._renderEffects(ctx, ts, now);
   }
 
+  _renderOverwatchCones(ctx, state, uiState, rows, cols, ts) {
+    const watchers = state.units.filter((u) => {
+      if (u.hp <= 0 || !u.overwatch) return false;
+      if (u.team === 'player') return true;
+      return !uiState.fowEnabled || state.visibleEnemyIds.has(u.id);
+    });
+    if (watchers.length === 0) return;
+
+    for (const w of watchers) {
+      const isPlayer = w.team === 'player';
+      const fill = isPlayer ? 'rgba(245, 158, 11, 0.17)' : 'rgba(239, 68, 68, 0.15)';
+      const stroke = isPlayer ? 'rgba(251, 191, 36, 0.34)' : 'rgba(248, 113, 113, 0.36)';
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          if (x === w.x && y === w.y) continue;
+          if (Math.hypot(x - w.x, y - w.y) > 14.5) continue;
+          const dirToTile = getDirectionIndex(x - w.x, y - w.y);
+          if (getSectorDiff(w.dir, dirToTile) > 1) continue;
+          if (!canUnitSeeTile(state, w, x, y)) continue;
+
+          ctx.fillStyle = fill;
+          ctx.fillRect(x * ts + 1, y * ts + 1, ts - 2, ts - 2);
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x * ts + 1.5, y * ts + 1.5, ts - 3, ts - 3);
+        }
+      }
+    }
+  }
+
   _renderUnit(ctx, u, isSelected, ts, now) {
     const cx = (u.x + 0.5) * ts;
     const cy = (u.y + 0.5) * ts;
     const r = ts * 0.33;
 
-    // Nézési irány ék
+    // Nézési irány ék (Őrszemben borostyán kiemeléssel)
     const dirVec = DIRS[u.dir] || DIRS[0];
     const angle = Math.atan2(dirVec.dy, dirVec.dx);
-    ctx.fillStyle = u.team === 'player' ? 'rgba(56, 189, 248, 0.28)' : 'rgba(239, 68, 68, 0.28)';
+    ctx.fillStyle = u.overwatch
+      ? u.team === 'player'
+        ? 'rgba(245, 158, 11, 0.42)'
+        : 'rgba(249, 115, 22, 0.42)'
+      : u.team === 'player'
+        ? 'rgba(56, 189, 248, 0.28)'
+        : 'rgba(239, 68, 68, 0.28)';
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, ts * 0.62, angle - 0.38, angle + 0.38);
+    ctx.arc(cx, cy, ts * (u.overwatch ? 0.78 : 0.62), angle - (u.overwatch ? 0.62 : 0.38), angle + (u.overwatch ? 0.62 : 0.38));
     ctx.closePath();
     ctx.fill();
+
+    // Őrszem pulzáló borostyán gyűrű
+    if (u.overwatch) {
+      const owPulse = 0.55 + 0.45 * Math.sin(now / 210);
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = u.team === 'player'
+        ? `rgba(245, 158, 11, ${owPulse})`
+        : `rgba(248, 113, 113, ${owPulse})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 6.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Kiválasztási gyűrű
     if (isSelected) {
@@ -446,16 +527,53 @@ export class TacticalRenderer {
       const pathRes = findPath(state, activeUnit, x, y);
       if (pathRes && pathRes.path.length > 0) {
         const canAfford = activeUnit.ap >= pathRes.cost;
-        ctx.fillStyle = canAfford ? 'rgba(56, 189, 248, 0.25)' : 'rgba(239, 68, 68, 0.22)';
+        const stance = STANCES[activeUnit.stance] || STANCES.stand;
+        let simAP = activeUnit.ap;
+        let prevX = activeUnit.x;
+        let prevY = activeUnit.y;
+        let hasOverwatchDanger = false;
+
         for (const step of pathRes.path) {
-          ctx.beginPath();
-          ctx.arc((step.x + 0.5) * ts, (step.y + 0.5) * ts, ts * 0.16, 0, Math.PI * 2);
-          ctx.fill();
+          const isDiag = step.x !== prevX && step.y !== prevY;
+          const stepCost = isDiag ? Math.round(stance.moveAP * 1.4) : stance.moveAP;
+          simAP = Math.max(0, simAP - stepCost);
+          prevX = step.x;
+          prevY = step.y;
+
+          const threats = getVisibleOverwatchThreats(
+            state,
+            { ...activeUnit, ap: simAP },
+            step.x,
+            step.y,
+            uiState.fowEnabled
+          );
+
+          if (threats.length > 0) {
+            hasOverwatchDanger = true;
+            ctx.fillStyle = 'rgba(239, 68, 68, 0.36)';
+            ctx.fillRect(step.x * ts + 2, step.y * ts + 2, ts - 4, ts - 4);
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(step.x * ts + 2.5, step.y * ts + 2.5, ts - 5, ts - 5);
+            ctx.fillStyle = '#fef08a';
+            ctx.font = `800 ${Math.max(10, Math.round(ts * 0.32))}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('⚠', (step.x + 0.5) * ts, (step.y + 0.5) * ts);
+          } else {
+            ctx.fillStyle = canAfford ? 'rgba(56, 189, 248, 0.28)' : 'rgba(239, 68, 68, 0.22)';
+            ctx.beginPath();
+            ctx.arc((step.x + 0.5) * ts, (step.y + 0.5) * ts, ts * 0.16, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
-        ctx.strokeStyle = canAfford ? '#38bdf8' : '#ef4444';
+
+        const borderCol = !canAfford ? '#ef4444' : hasOverwatchDanger ? '#f59e0b' : '#38bdf8';
+        ctx.strokeStyle = borderCol;
         ctx.lineWidth = 2;
         ctx.strokeRect(x * ts + 2, y * ts + 2, ts - 4, ts - 4);
-        this._drawTilePill(ctx, x, y, ts, `${pathRes.cost} AP`, canAfford ? '#38bdf8' : '#ef4444');
+        const pillText = hasOverwatchDanger ? `⚠ ${pathRes.cost} AP (Őrszem!)` : `${pathRes.cost} AP`;
+        this._drawTilePill(ctx, x, y, ts, pillText, borderCol);
       }
     }
   }
@@ -514,6 +632,32 @@ export class TacticalRenderer {
         ctx.textAlign = 'center';
         ctx.fillText(fx.text, fx.x * ts, (fx.y - p * 0.65) * ts);
         ctx.globalAlpha = 1;
+      } else if (fx.kind === 'interrupt_ring') {
+        const ringColor = fx.isOverwatch ? `rgba(245, 158, 11, ${1 - p})` : `rgba(250, 204, 21, ${1 - p})`;
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(fx.x * ts, fx.y * ts, ts * (0.35 + p * 1.15), 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (fx.kind === 'interrupt_banner') {
+        const alpha = p < 0.72 ? 1 : (1 - p) / 0.28;
+        const bx = fx.x * ts;
+        const by = Math.max(18, (fx.y - p * 0.45) * ts);
+        const label = fx.sub ? `${fx.text} (${fx.sub})` : fx.text;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        ctx.font = '800 11px sans-serif';
+        const w = ctx.measureText(label).width + 14;
+        ctx.fillStyle = fx.isOverwatch ? 'rgba(69, 26, 3, 0.94)' : 'rgba(69, 10, 10, 0.94)';
+        ctx.fillRect(bx - w / 2, by - 10, w, 20);
+        ctx.strokeStyle = fx.isOverwatch ? '#f59e0b' : '#facc15';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(bx - w / 2, by - 10, w, 20);
+        ctx.fillStyle = fx.isOverwatch ? '#fde68a' : '#fef08a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, bx, by);
+        ctx.restore();
       }
     }
   }

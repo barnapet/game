@@ -2,7 +2,7 @@
 // src/ui/controller.js — HUD, egér/érintés/billentyűzet vezérlés, Debug & Önteszt
 // ============================================================================
 
-import { VERSION, WEAPONS, GRENADES, STANCES } from '../config.js';
+import { VERSION, WEAPONS, GRENADES, STANCES, INTERRUPT_CONFIG } from '../config.js';
 import { calcShotStats } from '../engine/ballistics.js';
 import { getDirectionIndex, updateVisibility } from '../engine/visibility.js';
 import { calcThrowChance, simulateThrowTrajectory, getThrowStartZ } from '../engine/grenades.js';
@@ -14,6 +14,7 @@ import {
   calcShotAPCost,
   findPath,
 } from '../engine/game.js';
+import { getVisibleOverwatchThreats } from '../engine/interrupts.js';
 import { runAllTests } from '../engine/selftest.js';
 
 export class TacticalController {
@@ -352,12 +353,19 @@ export class TacticalController {
       return res;
     }
 
+    if (action.type === 'OVERWATCH' && res.overwatch) {
+      this.audio.playOverwatchSet();
+    }
+
     if (res.events && res.events.length > 0) {
       this.renderer.pushEvents(res.events);
       this._playAudioForEvents(res.events);
     }
 
     this.syncUI();
+    if (action.type === 'MOVE' && res.interrupted) {
+      this.dom.hoverSummary.textContent = '⚠ MEGSZAKÍTÁS! A reakciólövés megállította a mozgást.';
+    }
     return res;
   }
 
@@ -381,6 +389,8 @@ export class TacticalController {
         this.audio.playTurn();
       } else if (ev.type === 'STEP') {
         this.audio.playStep();
+      } else if (ev.type === 'INTERRUPT') {
+        this.audio.playInterrupt(Boolean(ev.isOverwatch));
       }
     }
     if (burstCount > 0) this.audio.playBurst(weaponId, burstCount);
@@ -470,11 +480,43 @@ export class TacticalController {
     }
 
     const pathRes = findPath(this.state, u, tile.x, tile.y);
-    this.dom.profileTag.textContent = 'Mozgás';
     if (pathRes && pathRes.path.length > 0) {
-      this.dom.analyzerReadout.innerHTML = `Útvonal: <strong>${pathRes.path.length} mező</strong> · Költség: <strong>${pathRes.cost} AP</strong>`;
-      this.dom.hoverSummary.textContent = `Mozgás (${tile.x},${tile.y}) — ${pathRes.cost} AP${suffix}`;
+      const stance = STANCES[u.stance] || STANCES.stand;
+      let simAP = u.ap;
+      let prevX = u.x;
+      let prevY = u.y;
+      const threatNames = new Set();
+
+      for (const step of pathRes.path) {
+        const isDiag = step.x !== prevX && step.y !== prevY;
+        const stepCost = isDiag ? Math.round(stance.moveAP * 1.4) : stance.moveAP;
+        simAP = Math.max(0, simAP - stepCost);
+        prevX = step.x;
+        prevY = step.y;
+        const threats = getVisibleOverwatchThreats(
+          this.state,
+          { ...u, ap: simAP },
+          step.x,
+          step.y,
+          this.uiState.fowEnabled
+        );
+        for (const t of threats) threatNames.add(t.enemy.name);
+      }
+
+      if (threatNames.size > 0) {
+        const list = [...threatNames].join(', ');
+        this.dom.profileTag.textContent = '⚠ Őrszem-veszély';
+        this.dom.analyzerReadout.innerHTML =
+          `Útvonal: <strong>${pathRes.path.length} mező</strong> · Költség: <strong>${pathRes.cost} AP</strong>` +
+          ` · <strong style="color:#f59e0b;">⚠ Őrszem-veszély (${list})</strong>`;
+        this.dom.hoverSummary.textContent = `⚠ Őrszem-veszély (${list})! Mozgás (${tile.x},${tile.y}) — ${pathRes.cost} AP${suffix}`;
+      } else {
+        this.dom.profileTag.textContent = 'Mozgás';
+        this.dom.analyzerReadout.innerHTML = `Útvonal: <strong>${pathRes.path.length} mező</strong> · Költség: <strong>${pathRes.cost} AP</strong>`;
+        this.dom.hoverSummary.textContent = `Mozgás (${tile.x},${tile.y}) — ${pathRes.cost} AP${suffix}`;
+      }
     } else {
+      this.dom.profileTag.textContent = 'Mozgás';
       this.dom.analyzerReadout.textContent = 'A kijelölt mező nem járható.';
       this.dom.hoverSummary.textContent = `Mező (${tile.x},${tile.y})`;
     }
@@ -508,8 +550,9 @@ export class TacticalController {
       btn.className = `merc-card${u && u.id === m.id ? ' active' : ''}${m.hp <= 0 ? ' dead' : ''}`;
       const hpPct = Math.round((m.hp / m.maxHp) * 100);
       const apPct = Math.round((m.ap / m.maxAp) * 100);
+      const owTag = m.overwatch ? '<span class="ow-tag">◎ ŐRSZEM</span>' : '';
       btn.innerHTML = `
-        <div class="merc-head"><span>${m.name}</span><span>${m.ap}/${m.maxAp} AP</span></div>
+        <div class="merc-head"><span>${m.name} ${owTag}</span><span>${m.ap}/${m.maxAp} AP</span></div>
         <div class="merc-sub">${m.role} · ${WEAPONS[m.weaponId].id} (${m.ammo}/${WEAPONS[m.weaponId].magSize})</div>
         <div class="mini-bars">
           <div class="bar-track"><div class="bar-fill hp${hpPct < 45 ? ' low' : ''}" style="width:${hpPct}%"></div></div>
@@ -555,7 +598,11 @@ export class TacticalController {
       dom.btnStanceProne.classList.toggle('active', u.stance === 'prone');
 
       dom.btnLook.classList.toggle('active', uiState.mode === 'look');
+      const owSetup = INTERRUPT_CONFIG.OVERWATCH_SETUP_AP;
       dom.btnOverwatch.classList.toggle('active', u.overwatch);
+      dom.btnOverwatch.textContent = u.overwatch
+        ? `Őrszem AKTÍV (${u.ap} AP)`
+        : `Őrszem (O) [${owSetup}+${w.apCost} AP]`;
 
       const fragCnt = u.grenades.M67 || 0;
       const smokeCnt = u.grenades.M18 || 0;
