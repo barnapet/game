@@ -2,7 +2,7 @@
 // src/config.js — Játék-konstansok, fegyverek, gránátok, alap pálya és egységek
 // ============================================================================
 
-export const VERSION = 'v0.0.7';
+export const VERSION = 'v0.0.8';
 
 export const MAP_W = 18;
 export const MAP_H = 12;
@@ -95,6 +95,28 @@ export const SMOKE_CONFIG = {
   ONE_TILE_CTH_PENALTY: 20, // 1 füstmezőn át: -20% CTH
   BLOCK_LOS_TILES: 2,       // >= 2 füstmezőn át: teljes LOS blokk
 };
+
+// JA2 OppList.cc CalcInterruptDuelPts alapú megszakítási és Őrszem konstansok (v0.0.8)
+export const INTERRUPT_CONFIG = {
+  OVERWATCH_SETUP_AP: 2,     // Őrszem felkészülés költsége (a lövés a tartalékolt AP-ból megy)
+  OVERWATCH_PTS_BONUS: 15,   // Aktív Őrszem megszakítási bónusz elülső kúpban (szektor <= 1)
+  OVERWATCH_CTH_BONUS: 10,   // Aktív Őrszem célzási bónusz (+10% CTH)
+  AP_WEIGHT: 4,              // Tartalékolt AP súlya a megszakítási párbajban
+  MAX_SECTOR: 2,             // Max. 90°-ig reagálhat (háttal nem szakíthat meg)
+  SECTOR_BONUS: {
+    0: 12, // Előre (0°)
+    1: 6,  // 45°
+    2: -8, // Oldalra (90° periféria)
+  },
+  ONE_SMOKE_PENALTY: 18,     // 1 füstmezőn át: -18 megszakítási pont (>=2 füst teljes LOS-blokk)
+  SUPPRESSION_PENALTY: 4,    // Elnyomás szintenként -4 megszakítási pont
+  MOVER_STANCE_BONUS: {
+    stand: 0,
+    crouch: 4,
+    prone: 8,
+  },
+};
+
 
 export const WEAPONS = {
   M4A1: {
