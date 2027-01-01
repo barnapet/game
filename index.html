@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>JA2 2.5D Taktikai Prototípus — v0.0.7</title>
+  <title>JA2 2.5D Taktikai Prototípus — v0.0.8</title>
   <style>
     :root {
       --bg: #0b0f17;
@@ -182,6 +182,18 @@
       align-items: center;
       font-weight: 700;
       font-size: 12px;
+    }
+    .ow-tag {
+      display: inline-block;
+      margin-left: 4px;
+      padding: 0 5px;
+      border-radius: 999px;
+      font-size: 9.5px;
+      font-weight: 700;
+      background: rgba(245, 158, 11, 0.2);
+      border: 1px solid rgba(245, 158, 11, 0.6);
+      color: #fde68a;
+      vertical-align: middle;
     }
     .merc-sub {
       font-size: 11px;
@@ -443,7 +455,7 @@
   <header class="topbar">
     <div class="brand">
       <span>JA2 2.5D Taktikai Prototípus</span>
-      <span id="version-badge" class="badge version">v0.0.7</span>
+      <span id="version-badge" class="badge version">v0.0.8</span>
       <span id="turn-badge" class="badge">Kör: 1</span>
     </div>
     <div class="topbar-right">
@@ -519,7 +531,7 @@
 
         <div class="btn-row">
           <button id="btn-look" class="btn" type="button">Forgás (L)</button>
-          <button id="btn-overwatch" class="btn" type="button">Őrszem (O)</button>
+          <button id="btn-overwatch" class="btn warn" type="button">Őrszem (O)</button>
         </div>
 
         <div class="btn-row">
