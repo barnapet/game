@@ -10,6 +10,7 @@ import {
   STANCE_CHANGE_AP,
   WEAPONS,
   GRENADES,
+  INTERRUPT_CONFIG,
   INITIAL_UNITS,
   parseMapStrings,
 } from '../config.js';
@@ -37,6 +38,7 @@ import {
   resolveThrowScatter,
   getThrowStartZ,
 } from './grenades.js';
+import { resolveMovementInterrupts } from './interrupts.js';
 
 export function cloneUnitTemplate(tpl) {
   const weapon = WEAPONS[tpl.weaponId];
@@ -241,35 +243,7 @@ export function resolveSingleBullet(state, attacker, target, opts = {}, events =
   return { hit, blockedByCover: hitAim && !passedCover, damage, knockedDown, stats };
 }
 
-/**
- * Őrszem (Overwatch) ellenőrzése mozgás közben.
- * Füsttel blokkolt LOS esetén (canUnitSeeUnit === false) nem sül el!
- */
-function triggerOverwatchIfPossible(state, mover, events) {
-  const watchers = state.units.filter(
-    (u) => u.hp > 0 && u.team !== mover.team && u.overwatch && u.ammo > 0
-  );
-
-  for (const watcher of watchers) {
-    if (mover.hp <= 0) break;
-    if (!canUnitSeeUnit(state, watcher, mover)) continue;
-
-    watcher.dir = getDirectionIndex(mover.x - watcher.x, mover.y - watcher.y);
-    watcher.overwatch = false;
-    watcher.ammo = Math.max(0, watcher.ammo - 1);
-
-    const res = resolveSingleBullet(state, watcher, mover, { bodyPart: 'torso', aimAP: 0, isBurst: false }, events);
-    const weapon = WEAPONS[watcher.weaponId];
-    registerSound(state, watcher.x, watcher.y, weapon.volume, 'gunfire', watcher);
-
-    if (res.hit) {
-      addLog(state, `ŐRSZEM! ${watcher.name} eltalálta ${mover.name}-t (-${res.damage} HP).`, 'combat');
-    } else {
-      addLog(state, `ŐRSZEM! ${watcher.name} rálőtt ${mover.name}-re, de mellément.`, 'combat');
-    }
-    checkVictory(state);
-  }
-}
+// Megszakítások (Interrupt / Overwatch) feloldása: src/engine/interrupts.js
 
 /**
  * Központi akció-kezelő. Minden játékos és MI művelet ezen megy keresztül.
@@ -343,6 +317,8 @@ export function applyAction(state, action) {
 
       const stance = STANCES[unit.stance] || STANCES.stand;
       unit.overwatch = false;
+      const triggeredWatchers = new Set();
+      let interrupted = false;
 
       for (const step of pathRes.path) {
         const dx = step.x - unit.x;
@@ -359,11 +335,19 @@ export function applyAction(state, action) {
         events.push({ type: 'STEP', unitId: unit.id, x: unit.x, y: unit.y, dir: unit.dir });
 
         updateVisibility(state);
-        triggerOverwatchIfPossible(state, unit, events);
+        const intRes = resolveMovementInterrupts(state, unit, events, triggeredWatchers, {
+          resolveSingleBullet,
+          addLog,
+          checkVictory,
+        });
+        if (intRes.stopped) {
+          interrupted = true;
+          break;
+        }
         if (unit.hp <= 0) break;
       }
 
-      return { ok: true, events };
+      return { ok: true, interrupted, events };
     }
 
     case 'SHOOT': {
@@ -520,14 +504,31 @@ export function applyAction(state, action) {
 
     case 'OVERWATCH': {
       if (!unit || unit.hp <= 0) return { ok: false, reason: 'Nincs aktív egység.', events };
-      const cost = 4;
-      if (unit.ap < cost) return { ok: false, reason: `Nincs elég AP (${cost} AP kell).`, events };
+      if (unit.overwatch) {
+        unit.overwatch = false;
+        addLog(state, `${unit.name} kilépett az Őrszem módból.`, 'info');
+        return { ok: true, overwatch: false, events };
+      }
+      const weapon = WEAPONS[unit.weaponId];
+      const setupCost = INTERRUPT_CONFIG.OVERWATCH_SETUP_AP;
+      const minTotalAP = setupCost + weapon.apCost;
       if (unit.ammo <= 0) return { ok: false, reason: 'Üres tárral nem lehet Őrszemet állítani.', events };
+      if (unit.ap < minTotalAP) {
+        return {
+          ok: false,
+          reason: `Őrszemhez min. ${minTotalAP} AP kell (${setupCost} felkészülés + ${weapon.apCost} tartalék lövésre).`,
+          events,
+        };
+      }
 
-      unit.ap -= cost;
+      unit.ap -= setupCost;
       unit.overwatch = true;
-      addLog(state, `${unit.name} Őrszem (Overwatch) pozícióba állt.`, 'info');
-      return { ok: true, events };
+      addLog(
+        state,
+        `${unit.name} Őrszembe állt (${unit.ap} AP tartalékolva, +${INTERRUPT_CONFIG.OVERWATCH_PTS_BONUS} megszakítás).`,
+        'info'
+      );
+      return { ok: true, overwatch: true, reservedAP: unit.ap, events };
     }
 
     case 'END_TURN': {
@@ -549,10 +550,12 @@ export function applyAction(state, action) {
           u.bleeding = Math.max(0, u.bleeding - 1);
           addLog(state, `${u.name} vérzik (-HP).`, 'combat');
         }
-        u.ap = u.maxAp;
-        u.suppression = Math.max(0, u.suppression - 2);
-        u.tilesMovedLastTurn = 0;
-        if (u.team === 'player') u.overwatch = false;
+        if (u.team === 'player') {
+          u.ap = u.maxAp;
+          u.overwatch = false;
+          u.tilesMovedLastTurn = 0;
+          u.suppression = Math.max(0, u.suppression - 2);
+        }
       }
 
       // Ha a kijelölt zsoldos meghalt, válasszuk a következő élőt
@@ -583,6 +586,8 @@ export function runEnemyAI(state, events = []) {
     if (checkVictory(state)) break;
     enemy.ap = enemy.maxAp;
     enemy.overwatch = false;
+    enemy.tilesMovedLastTurn = 0;
+    enemy.suppression = Math.max(0, enemy.suppression - 2);
 
     const weapon = WEAPONS[enemy.weaponId];
     if (enemy.ammo <= 0 && enemy.ap >= weapon.reloadAP) {
@@ -651,6 +656,11 @@ export function runEnemyAI(state, events = []) {
       if (isWalkable(state, stepX, stepY, enemy.id)) {
         const res = applyAction(state, { type: 'MOVE', unitId: enemy.id, x: stepX, y: stepY });
         events.push(...res.events);
+      }
+      // Ha maradt elég tartalék AP és lőszer, az őr Őrszem (Overwatch) pozíciót vesz fel
+      if (enemy.hp > 0 && enemy.ammo > 0 && enemy.ap >= INTERRUPT_CONFIG.OVERWATCH_SETUP_AP + weapon.apCost) {
+        const owRes = applyAction(state, { type: 'OVERWATCH', unitId: enemy.id });
+        events.push(...owRes.events);
       }
     }
   }

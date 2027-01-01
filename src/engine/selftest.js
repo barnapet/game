@@ -15,6 +15,7 @@ import {
 } from './visibility.js';
 import { simulateThrowTrajectory, computeBlastSpread } from './grenades.js';
 import { createInitialState, applyAction, calcShotAPCost } from './game.js';
+import { calcInterruptDuel } from './interrupts.js';
 
 function makeUnit(overrides = {}) {
   return {
@@ -405,6 +406,109 @@ export function runAllTests() {
       'Füst 4 körös életciklus (R=1 → R=2 → oszlás → eltűnés)',
       r0 === 1 && d0 === 'dense' && r1 === 2 && d2 === 'dissipating' && alive3 === 1 && alive4 === 0,
       `R0=${r0}(${d0}), R1=${r1}, K2=${d2}, K4=${alive4}`
+    );
+  }
+
+  // 24. Megszakítás: több tartalékolt AP nyer, elégtelen AP nem szakíthat meg
+  {
+    const map = createEmptyMap(14, 10);
+    const watcher = makeUnit({ id: 'w', team: 'enemy', x: 8, y: 5, dir: 6, ap: 12, dexterity: 75, weaponId: 'AK74' });
+    const mover = makeUnit({ id: 'm', team: 'player', x: 4, y: 5, dir: 2, ap: 6, dexterity: 75, weaponId: 'M4A1' });
+    const st = makeTestState(map, [mover, watcher], () => 0.1);
+    const duelHigh = calcInterruptDuel(st, st.units[1], st.units[0]);
+    st.units[1].ap = 3; // kevesebb, mint az AK74 5 AP költsége
+    const duelLow = calcInterruptDuel(st, st.units[1], st.units[0]);
+    check(
+      24,
+      'Megszakítás: több tartalékolt AP nyer, kevés AP blokkolt',
+      duelHigh.canInterrupt && duelHigh.willInterrupt && !duelLow.canInterrupt && duelLow.reason === 'no_ap',
+      `12AP=${duelHigh.watcherPts}vs${duelHigh.moverPts}, 3AP=${duelLow.reason}`
+    );
+  }
+
+  // 25. Megszakítás látókúp: elöl reagál, háttal nem szakíthat meg
+  {
+    const map = createEmptyMap(14, 10);
+    const watcher = makeUnit({ id: 'w', team: 'enemy', x: 6, y: 5, dir: 2, ap: 12 }); // Keletre néz
+    const frontMover = makeUnit({ id: 'm1', team: 'player', x: 9, y: 5, ap: 4 });    // Keletre (szektor 0)
+    const backMover = makeUnit({ id: 'm2', team: 'player', x: 4, y: 5, ap: 4 });     // Nyugatra (háta mögött, szektor 4)
+    const st = makeTestState(map, [frontMover, backMover, watcher]);
+    const frontDuel = calcInterruptDuel(st, st.units[2], st.units[0]);
+    const backDuel = calcInterruptDuel(st, st.units[2], st.units[1]);
+    check(
+      25,
+      'Megszakítás látókúp: elöl reagál, háttal nem',
+      frontDuel.canInterrupt && frontDuel.willInterrupt && !backDuel.canInterrupt && backDuel.reason === 'out_of_arc',
+      `elöl=${frontDuel.willInterrupt}, hátul=${backDuel.reason}`
+    );
+  }
+
+  // 26. Aktív Őrszem (O): 2 AP + tartalék követelmény és +15 párbaj-bónusz
+  {
+    const map = createEmptyMap(14, 10);
+    const watcher = makeUnit({ id: 'w', team: 'player', x: 2, y: 5, dir: 2, ap: 6, dexterity: 70, weaponId: 'M4A1' });
+    const mover = makeUnit({ id: 'm', team: 'enemy', x: 7, y: 5, dir: 6, ap: 11, dexterity: 80, weaponId: 'AK74' });
+    const st = makeTestState(map, [watcher, mover]);
+    // 6 AP kevés az M4A1 Őrszemhez (2 + 5 = 7 AP kell)
+    const failOw = applyAction(st, { type: 'OVERWATCH', unitId: 'w' });
+    // 10 AP-val sikerül (2 AP felkészülés, 8 AP marad tartalékban)
+    st.units[0].ap = 10;
+    const beforeOw = calcInterruptDuel(st, st.units[0], st.units[1]);
+    const okOw = applyAction(st, { type: 'OVERWATCH', unitId: 'w' });
+    // Állítsuk vissza a teszt kedvéért 10 AP-ra a tiszta bónusz-összehasonlításhoz
+    const reservedAfter = st.units[0].ap;
+    st.units[0].ap = 10;
+    const withOw = calcInterruptDuel(st, st.units[0], st.units[1]);
+    check(
+      26,
+      'Aktív Őrszem (O): tartalék AP követelmény +15 bónusz',
+      !failOw.ok && okOw.ok && reservedAfter === 8 && withOw.watcherPts - beforeOw.watcherPts === 15,
+      `6AP=${failOw.ok}, tartalék=${reservedAfter}, bónusz=+${withOw.watcherPts - beforeOw.watcherPts}`
+    );
+  }
+
+  // 27. Füst védi az átfutást: 1 füst -18 pont, ≥2 füst blokkolja a megszakítást
+  {
+    const map = createEmptyMap(14, 10);
+    const watcher = makeUnit({ id: 'w', team: 'enemy', x: 9, y: 5, dir: 6, ap: 12, weaponId: 'AK74' });
+    const mover = makeUnit({ id: 'm', team: 'player', x: 3, y: 5, dir: 2, ap: 8, weaponId: 'M4A1' });
+    const st = makeTestState(map, [mover, watcher]);
+    const clearDuel = calcInterruptDuel(st, st.units[1], st.units[0]);
+    st.smokeMap.set('6,5', { density: 'dense', age: 0, remaining: 4 });
+    const oneSmokeDuel = calcInterruptDuel(st, st.units[1], st.units[0]);
+    st.smokeMap.set('7,5', { density: 'dense', age: 0, remaining: 4 });
+    const twoSmokeDuel = calcInterruptDuel(st, st.units[1], st.units[0]);
+    check(
+      27,
+      'Füst a megszakítás ellen: 1 füst -18, ≥2 füst blokk',
+      clearDuel.watcherPts - oneSmokeDuel.watcherPts === 18 && !twoSmokeDuel.canInterrupt,
+      `tiszta=${clearDuel.watcherPts}, 1füst=${oneSmokeDuel.watcherPts}, 2füst=${twoSmokeDuel.reason}`
+    );
+  }
+
+  // 28. Elnyomás gyengíti a megszakítást + reakciólövés megállítja a mozgást
+  {
+    const map = createEmptyMap(14, 10);
+    map[4][6] = TILE.HIGH_WALL; // (4,4) még takarásban van, (5,5)-re kilépve láthatóvá válik
+    const watcher = makeUnit({ id: 'w', team: 'enemy', x: 9, y: 5, dir: 6, ap: 12, weaponId: 'AK74' });
+    const mover = makeUnit({ id: 'm', team: 'player', x: 4, y: 5, dir: 2, ap: 10, weaponId: 'M4A1' });
+    const st = makeTestState(map, [mover, watcher], () => 0.1);
+    const unsupp = calcInterruptDuel(st, st.units[1], st.units[0]);
+    st.units[1].suppression = 5;
+    const supp = calcInterruptDuel(st, st.units[1], st.units[0]);
+    const suppDrop = unsupp.watcherPts - supp.watcherPts;
+
+    // Reset suppression, állítsuk Őrszembe a figyelőt, és mozgassuk a játékost 3 mezőt (4,5 -> 7,5)
+    st.units[1].suppression = 0;
+    st.units[1].overwatch = true;
+    const watcherApBefore = st.units[1].ap;
+    const moveRes = applyAction(st, { type: 'MOVE', unitId: 'm', x: 7, y: 5 });
+    const haltedEarly = moveRes.interrupted && st.units[0].x === 5 && st.units[1].ap < watcherApBefore;
+    check(
+      28,
+      'Elnyomás (-20) + reakciólövés megállítja a mozgást',
+      suppDrop === 20 && haltedEarly,
+      `elny=-${suppDrop}, megálltX=${st.units[0].x}, AP=${watcherApBefore}->${st.units[1].ap}`
     );
   }
 
