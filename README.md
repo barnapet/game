@@ -24,6 +24,7 @@ Build-rendszer és külső függőségek nélküli, natív ES modulokra bontott,
 │   └── engine.test.js          # Node.js CLI tesztfuttató (`npm test`)
 ├── docs/
 │   └── RULES.md                # Kivonatolt JA2-szabálykönyv (v0.0.8)
+├── AGENTS.md                   # Projekt szabályok és ellenőrzési kapu kódoló ágenseknek
 └── .github/workflows/test.yml  # GitHub Actions automatikus CI teszt
 ```
 
